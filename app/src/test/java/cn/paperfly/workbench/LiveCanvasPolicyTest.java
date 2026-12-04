@@ -23,6 +23,13 @@ public class LiveCanvasPolicyTest {
         assertTrue(LiveCanvasPolicy.stableCanvasAllowed("Lenovo","TB323FU",35));
     }
 
+    @Test public void lenovoY900Api37KeepsVirtualDisplayDimensionsEqualToThePane(){
+        assertFalse(LiveCanvasPolicy.stableCanvasAllowed("LENOVO","TB711FU",37,"com.goodnotesapp"));
+        assertFalse(LiveCanvasPolicy.stableCanvasAllowed("Lenovo","TB711FU",37,"com.android.settings"));
+        assertTrue(LiveCanvasPolicy.stableCanvasAllowed("Lenovo","TB711FU",36));
+        assertTrue(LiveCanvasPolicy.stableCanvasAllowed("Lenovo","TB323FU",37));
+    }
+
     @Test public void otherSupportedDevicesKeepStableCanvas(){
         assertTrue(LiveCanvasPolicy.stableCanvasAllowed("Lenovo",36));
         assertTrue(LiveCanvasPolicy.stableCanvasAllowed("vivo",37));
