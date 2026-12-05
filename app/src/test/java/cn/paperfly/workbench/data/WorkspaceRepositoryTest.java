@@ -204,6 +204,7 @@ public class WorkspaceRepositoryTest {
         JSONObject migrated = new JSONObject(disk.document);
         assertEquals(WorkspaceCodec.SCHEMA_VERSION, migrated.getInt("schemaVersion"));
         assertEquals(0, migrated.getJSONObject("portraitChoices").length());
+        cn.paperfly.workbench.LegacyWorkspaceFixture.downgrade(migrated, 10);
         assertEquals(old.getJSONObject("current").toString(), migrated.getJSONObject("current").toString());
         assertEquals(old.getJSONArray("saved").toString(), migrated.getJSONArray("saved").toString());
         assertEquals(1, disk.writes);
@@ -225,6 +226,7 @@ public class WorkspaceRepositoryTest {
         JSONObject rewritten = new JSONObject(disk.document);
         assertEquals(WorkspaceCodec.SCHEMA_VERSION, rewritten.getInt("schemaVersion"));
         assertFalse(rewritten.getBoolean("autoImportRecentApps"));
+        cn.paperfly.workbench.LegacyWorkspaceFixture.downgrade(rewritten, 11);
         assertEquals(old.getJSONObject("current").toString(), rewritten.getJSONObject("current").toString());
         assertEquals(old.getJSONArray("saved").toString(), rewritten.getJSONArray("saved").toString());
     }
@@ -580,27 +582,36 @@ public class WorkspaceRepositoryTest {
         }
     }
 
-    @Test public void schema15MigratesTopRailInPhonePortraitToEnabledAndPersistsChanges() throws Exception {
-        String schema16 = codec.encode(codec.migrateLegacy("[]"));
-        JSONObject schema15 = new JSONObject(schema16).put("schemaVersion", 15);
-        schema15.getJSONObject("current").getJSONObject("style").remove("topRailInPhonePortrait");
+    @Test public void phoneRailPositionMigratesCurrentAndSavedStylesAndPersistsBottom() throws Exception {
+        JSONObject document = new JSONObject(codec.encode(codec.migrateLegacy("[]")));
+        JSONObject current = document.getJSONObject("current");
+        JSONObject style = current.getJSONObject("style");
+        style.remove("phoneRailPosition");
+        document.put("schemaVersion", 15);
+        assertEquals(WorkspaceStyle.PhoneRailPosition.TOP, codec.decode(document.toString()).current.style.phoneRailPosition);
+
+        document.put("schemaVersion", 16);
+        style.put("topRailInPhonePortrait", true);
+        JSONObject saved = new JSONObject(current.toString()).put("id", "saved-rail");
+        saved.getJSONObject("style").put("topRailInPhonePortrait", false);
+        document.getJSONArray("saved").put(saved);
+        WorkspaceLibrary migrated = codec.decode(document.toString());
+        assertEquals(WorkspaceStyle.PhoneRailPosition.TOP, migrated.current.style.phoneRailPosition);
+        assertEquals(WorkspaceStyle.PhoneRailPosition.SIDE, migrated.saved.get(0).style.phoneRailPosition);
+
+        style.put("topRailInPhonePortrait", "no");
+        assertThrows(IOException.class, () -> codec.decode(document.toString()));
         Disk disk = new Disk();
-        disk.document = schema15.toString();
+        disk.document = codec.encode(migrated);
         WorkspaceRepository repo = new WorkspaceRepository(disk);
-        WorkspaceLibrary migrated = repo.load();
-        assertTrue(migrated.current.style.topRailInPhonePortrait);
-
-        WorkspaceStyle base = migrated.current.style;
-        WorkspaceStyle disabled = new WorkspaceStyle(base.backgroundStart, base.backgroundMiddle, base.backgroundEnd,
-                base.portraitRailDp, base.landscapeRailDp, base.maxRailFraction, base.railRight, base.cardMode,
-                base.primaryScale, base.backgroundUri, base.aspectRatio, base.wallpaperBackground, false);
-        repo.saveCurrent(new WorkspaceDefinition(migrated.current.id, migrated.current.name, migrated.current.cards, disabled, migrated.current.options));
-        assertFalse(new WorkspaceRepository(disk).load().current.style.topRailInPhonePortrait);
-
+        repo.saveCurrent(new WorkspaceDefinition(migrated.current.id, migrated.current.name, migrated.current.cards,
+                WorkspaceStyle.DEFAULT, migrated.current.options));
+        WorkspaceLibrary reloaded = new WorkspaceRepository(disk).load();
+        assertEquals(WorkspaceStyle.PhoneRailPosition.BOTTOM, reloaded.current.style.phoneRailPosition);
+        assertEquals(WorkspaceStyle.PhoneRailPosition.SIDE, reloaded.saved.get(0).style.phoneRailPosition);
         JSONObject corrupt = new JSONObject(disk.document);
-        corrupt.getJSONObject("current").getJSONObject("style").put("topRailInPhonePortrait", "no");
-        disk.document = corrupt.toString();
-        assertThrows(IOException.class, () -> new WorkspaceRepository(disk).load());
+        corrupt.getJSONObject("current").getJSONObject("style").put("phoneRailPosition", "unknown");
+        assertThrows(IOException.class, () -> codec.decode(corrupt.toString()));
     }
 
     private WorkspaceStyle withCardMode(WorkspaceStyle value,int mode){

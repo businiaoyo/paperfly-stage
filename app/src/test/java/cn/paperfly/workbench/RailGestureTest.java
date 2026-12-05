@@ -50,22 +50,41 @@ public final class RailGestureTest {
         RailGesture merge = new RailGesture(8);
         merge.begin(200, 120);
         merge.move(202, 160);
-        assertTrue(merge.towardMainTopRail());
-        assertFalse(merge.dismissTopRail(300, 48, 0));
-        assertEquals(.2f, merge.mergeProgressTopRail(200), .0001f);
+        assertTrue(merge.towardMainHorizontalRail(false));
+        assertFalse(merge.dismissHorizontalRail(300, 48, 0, false));
+        assertEquals(.2f, merge.mergeProgressHorizontalRail(200,false), .0001f);
 
         RailGesture scroll = new RailGesture(8);
         scroll.begin(200, 120);
         scroll.move(260, 122);
         assertEquals(RailGesture.HORIZONTAL, scroll.axis);
-        assertFalse(scroll.towardMainTopRail());
-        assertFalse(scroll.dismissTopRail(300, 48, 0));
+        assertFalse(scroll.towardMainHorizontalRail(false));
+        assertFalse(scroll.dismissHorizontalRail(300, 48, 0, false));
 
         RailGesture dismiss = new RailGesture(12);
         dismiss.begin(200, 110);
         dismiss.move(202, 60);
-        assertFalse(dismiss.dismissTopRail(320, 48, 0));
+        assertFalse(dismiss.dismissHorizontalRail(320, 48, 0, false));
         dismiss.move(202, 20);
-        assertTrue(dismiss.dismissTopRail(320, 48, 0));
+        assertTrue(dismiss.dismissHorizontalRail(320, 48, 0, false));
+    }
+    @Test public void bottomRailMergesUpwardAndDismissesOnlyOutwardBeforeTheScreenEdge() {
+        RailGesture gesture = new RailGesture(8);
+        gesture.begin(200, 760);
+        gesture.move(203, 710);
+        assertTrue(gesture.towardMainHorizontalRail(true));
+        assertEquals(.25f, gesture.mergeProgressHorizontalRail(200, true), .0001f);
+        assertFalse(gesture.dismissHorizontalRail(300, 48, 800, true));
+
+        gesture.begin(200, 760);
+        gesture.move(260, 765);
+        assertEquals(RailGesture.HORIZONTAL, gesture.axis);
+        assertFalse(gesture.dismissHorizontalRail(300, 48, 800, true));
+        gesture.begin(200, 760);
+        gesture.move(203, 780);
+        assertFalse(gesture.towardMainHorizontalRail(true));
+        assertFalse(gesture.dismissHorizontalRail(300, 48, 800, true));
+        gesture.move(203, 795);
+        assertTrue(gesture.dismissHorizontalRail(300, 48, 800, true));
     }
 }

@@ -4,14 +4,16 @@ import android.content.Context;
 import android.content.ClipData;
 import android.graphics.Canvas;
 import android.graphics.Paint;
+import android.graphics.Outline;
 import android.graphics.drawable.Drawable;
-import android.graphics.drawable.InsetDrawable;
+import android.graphics.drawable.GradientDrawable;
 import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewConfiguration;
 import android.view.ViewParent;
+import android.view.ViewOutlineProvider;
 import android.widget.*;
 import java.util.*;
 import java.util.function.BiConsumer;
@@ -23,6 +25,7 @@ final class StageDock extends LinearLayout {
     private static final int ITEM_SIZE_DP=48;
     private static final int ICON_SIZE_DP=34;
     private static final int ICON_TOP_DP=4;
+    private static final int ACTIVE_INDICATOR=0xffb1e0ff;
     private static final int ACTIVE_ICON_START_DP=8;
     private static final int NO_POINTER=-1;
     interface DragListener {
@@ -88,11 +91,15 @@ final class StageDock extends LinearLayout {
         this(context,exitParallel,openParallelMenu,null);
     }
     StageDock(Context context,Runnable exitParallel,Runnable openParallelMenu,Runnable openParallelLayout){
-        super(context);setOrientation(HORIZONTAL);setGravity(Gravity.CENTER_VERTICAL);setPadding(dp(6),dp(4),dp(6),dp(4));
-        setBackground(WorkbenchUi.glass(context,22));setClipToOutline(true);setElevation(dp(8));
+        super(context);setOrientation(HORIZONTAL);setGravity(Gravity.CENTER_VERTICAL);setPadding(dp(8),dp(3),dp(8),dp(3));
+        GradientDrawable surface=new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{0xd3323e4d,0xe327303e});
+        surface.setCornerRadius(dp(24));
+        surface.setStroke(Math.max(1,dp(.75f)),0x35dce8f4);
+        setBackground(surface);setClipToOutline(true);setElevation(dp(3));
         int itemSize=dp(ITEM_SIZE_DP);
         scroll=new HorizontalScrollView(context);scroll.setHorizontalScrollBarEnabled(false);scroll.setOverScrollMode(OVER_SCROLL_NEVER);scroll.setFillViewport(false);
-        scroll.setHorizontalFadingEdgeEnabled(true);scroll.setFadingEdgeLength(dp(18));
+        scroll.setHorizontalFadingEdgeEnabled(true);scroll.setFadingEdgeLength(dp(7));
         row=new LinearLayout(context);row.setGravity(Gravity.CENTER_VERTICAL);scroll.addView(row,new HorizontalScrollView.LayoutParams(-2,itemSize));
         addView(scroll,new LayoutParams(0,itemSize,1));separator=divider();addView(separator,new LayoutParams(dp(10),itemSize));
         addButton=dockIconButton(context,WorkbenchIcon.Kind.PLUS,"添加应用",false,null);
@@ -207,20 +214,20 @@ final class StageDock extends LinearLayout {
     }
     private ImageButton dockIconButton(Context context,WorkbenchIcon.Kind kind,String description,boolean active,Runnable action){
         ImageButton button=WorkbenchUi.iconButton(context,kind,description);
-        button.setImageDrawable(new WorkbenchIcon(kind,active?WorkbenchUi.ON_ACCENT:WorkbenchUi.ACCENT));
-        button.setBackground(new InsetDrawable(WorkbenchUi.touchBorder(context,active?WorkbenchUi.ACCENT:WorkbenchUi.FIELD,active?0x66ffffff:WorkbenchUi.LINE,16),dp(3)));
+        button.setImageDrawable(new WorkbenchIcon(kind,active?ACTIVE_INDICATOR:WorkbenchUi.INK));
+        button.setBackground(WorkbenchUi.touch(context,0,20));
         button.setPadding(dp(13),dp(13),dp(13),dp(13));
         if(action!=null)button.setOnClickListener(v->action.run());
         return button;
     }
     private FrameLayout divider(){FrameLayout holder=new FrameLayout(getContext());View line=new View(getContext());line.setBackground(WorkbenchUi.shape(getContext(),WorkbenchUi.LINE,1));holder.addView(line,new FrameLayout.LayoutParams(dp(1),dp(20),Gravity.CENTER));holder.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);return holder;}
-    private Drawable tileBackground(boolean selected,boolean onScreen){
-        Drawable ripple=selected
-                ?WorkbenchUi.touchBorder(getContext(),WorkbenchUi.TILE,WorkbenchUi.RIM,16)
-                :onScreen
-                ?WorkbenchUi.touchBorder(getContext(),0x12ffffff,0x28ffffff,16)
-                :WorkbenchUi.touch(getContext(),0,16);
-        return new InsetDrawable(ripple,0,dp(2),0,dp(2));
+    private void roundIcon(ImageView image,float radiusDp){
+        image.setOutlineProvider(new ViewOutlineProvider(){
+            @Override public void getOutline(View view,Outline outline){
+                outline.setRoundRect(0,0,view.getWidth(),view.getHeight(),dp(radiusDp));
+            }
+        });
+        image.setClipToOutline(true);
     }
     private int dp(float n){return WorkbenchUi.dp(getContext(),n);}
 
@@ -249,12 +256,13 @@ final class StageDock extends LinearLayout {
         private boolean swallowRelease,dragging;
         Tile(){
             super(StageDock.this.getContext());setFocusable(true);
+            setBackground(WorkbenchUi.touch(getContext(),0,14));
             touchSlop=ViewConfiguration.get(getContext()).getScaledTouchSlop();
-            icon=new ImageView(getContext());icon.setScaleType(ImageView.ScaleType.FIT_CENTER);icon.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);addView(icon);
-            preview=new FrameLayout(getContext());preview.setBackground(WorkbenchUi.field(getContext(),10));
+            icon=new ImageView(getContext());roundIcon(icon,9);icon.setScaleType(ImageView.ScaleType.FIT_CENTER);icon.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);addView(icon);
+            preview=new FrameLayout(getContext());preview.setBackground(WorkbenchUi.shape(getContext(),0x36dae6f1,9));
             preview.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);addView(preview);
             for(int i=0;i<thumbnails.length;i++){
-                ImageView image=new ImageView(getContext());image.setScaleType(ImageView.ScaleType.FIT_CENTER);
+                ImageView image=new ImageView(getContext());roundIcon(image,3);image.setScaleType(ImageView.ScaleType.FIT_CENTER);
                 preview.addView(image,new FrameLayout.LayoutParams(0,0,Gravity.TOP|Gravity.START));
                 thumbnails[i]=image;
             }
@@ -263,8 +271,7 @@ final class StageDock extends LinearLayout {
             indicator=new View(getContext()){@Override protected void onDraw(Canvas canvas){
                 if(item==null||!item.running)return;
                 boolean onScreen=item.slot>0;
-                paint.setColor(item.selected||onScreen?WorkbenchUi.ACCENT:WorkbenchUi.MUTED);
-                paint.setAlpha(item.selected?255:onScreen?210:190);
+                paint.setColor(item.selected?ACTIVE_INDICATOR:onScreen?0xdfecf2f8:0x9ae0e6ed);
                 float x=getWidth()/2f,y=getHeight()/2f;
                 if(item.selected){float half=dp(6f);canvas.drawRoundRect(x-half,y-dp(1.2f),x+half,y+dp(1.2f),dp(1.2f),dp(1.2f),paint);}
                 else if(onScreen){float half=dp(3.2f);canvas.drawRoundRect(x-half,y-dp(1f),x+half,y+dp(1f),dp(1f),dp(1f),paint);}
@@ -387,9 +394,7 @@ final class StageDock extends LinearLayout {
             if(!value.isFolder()&&(previous==null||previous.icon!=value.icon))bindIcon(icon,value.icon);
             if(value.isFolder())bindPreview(value,previous);
             icon.setAlpha(value.available?1f:.36f);
-            if(item==null||item.selected!=value.selected||(item.slot>0)!=(value.slot>0)){
-                setSelected(value.selected);setBackground(tileBackground(value.selected,value.slot>0));setPadding(0,0,0,0);
-            }
+            setSelected(value.selected);
             item=value;
             if(previous==null||previous.expanded()!=value.expanded()||previous.isFolder()!=value.isFolder())layoutContents(value);
             if(previous==null||!Objects.equals(previous.name,value.name))label.setText(value.name);

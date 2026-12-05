@@ -49,7 +49,7 @@ final class DockPreferencesPanel {
                 presentation.dockVisible.checked,
                 () -> change(new DockMenuPresentation(options.get(), parallel).toggleDockVisible()));
         if (presentation.showsAutoHide) {
-            dialog.switchRow(WorkbenchIcon.Kind.APPEARANCE, presentation.dockAutoHide.label, "点底部把手再次显示",
+            dialog.switchRow(WorkbenchIcon.Kind.APPEARANCE, presentation.dockAutoHide.label, "点卡片栏上的 Dock 图标再次显示",
                     presentation.dockAutoHide.checked,
                     () -> change(new DockMenuPresentation(options.get(), parallel).toggleDockAutoHide()));
         }

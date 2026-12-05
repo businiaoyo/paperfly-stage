@@ -3,8 +3,9 @@ package cn.paperfly.workbench.model;
 /** Device-independent presentation preferences. Pixel positions and scroll offsets are runtime state. */
 public final class WorkspaceStyle {
     public static final int CARDS_DEFAULT=0,CARDS_COMPACT=1,CARDS_ICONS=2;
+    public enum PhoneRailPosition { TOP, BOTTOM, SIDE }
     public static final WorkspaceStyle DEFAULT = new WorkspaceStyle(
-            0xff141d2b, 0xff274049, 0xff162131, 112, 190, .19f,false,CARDS_DEFAULT,1f,"",0,true,true);
+            0xff141d2b, 0xff274049, 0xff162131, 112, 190, .19f,false,CARDS_DEFAULT,1f,"",0,true,PhoneRailPosition.BOTTOM);
     public final int backgroundStart, backgroundMiddle, backgroundEnd;
     public final int portraitRailDp, landscapeRailDp;
     public final float maxRailFraction, primaryScale, aspectRatio;
@@ -12,7 +13,7 @@ public final class WorkspaceStyle {
     public final boolean railRight, compactCards;
     public final String backgroundUri;
     public final boolean wallpaperBackground;
-    public final boolean topRailInPhonePortrait;
+    public final PhoneRailPosition phoneRailPosition;
 
     public WorkspaceStyle(int start, int middle, int end, int portraitDp, int landscapeDp, float maxFraction) {
         this(start,middle,end,portraitDp,landscapeDp,maxFraction,false,false,1f,"");
@@ -32,12 +33,17 @@ public final class WorkspaceStyle {
     }
     public WorkspaceStyle(int start,int middle,int end,int portraitDp,int landscapeDp,float maxFraction,
                           boolean right,int cardMode,float primaryScale,String backgroundUri,float aspectRatio,boolean wallpaperBackground) {
-        this(start,middle,end,portraitDp,landscapeDp,maxFraction,right,cardMode,primaryScale,backgroundUri,aspectRatio,wallpaperBackground,true);
+        this(start,middle,end,portraitDp,landscapeDp,maxFraction,right,cardMode,primaryScale,backgroundUri,aspectRatio,wallpaperBackground,PhoneRailPosition.BOTTOM);
     }
     public WorkspaceStyle(int start,int middle,int end,int portraitDp,int landscapeDp,float maxFraction,
                           boolean right,int cardMode,float primaryScale,String backgroundUri,float aspectRatio,boolean wallpaperBackground,boolean topRailInPhonePortrait) {
+        this(start,middle,end,portraitDp,landscapeDp,maxFraction,right,cardMode,primaryScale,backgroundUri,aspectRatio,
+                wallpaperBackground,topRailInPhonePortrait ? PhoneRailPosition.TOP : PhoneRailPosition.SIDE);
+    }
+    public WorkspaceStyle(int start,int middle,int end,int portraitDp,int landscapeDp,float maxFraction,
+                          boolean right,int cardMode,float primaryScale,String backgroundUri,float aspectRatio,boolean wallpaperBackground,PhoneRailPosition phoneRailPosition) {
         this.wallpaperBackground=wallpaperBackground;
-        this.topRailInPhonePortrait=topRailInPhonePortrait;
+        this.phoneRailPosition=java.util.Objects.requireNonNull(phoneRailPosition);
         if(!Float.isFinite(aspectRatio)||aspectRatio<0||aspectRatio>3)throw new IllegalArgumentException("Invalid aspect ratio");
         this.aspectRatio=aspectRatio;
         if(!Float.isFinite(primaryScale)||primaryScale<.6f||primaryScale>1f)throw new IllegalArgumentException("Invalid primary scale");

@@ -25,7 +25,7 @@ import java.util.UUID;
 
 /** Versioned local format. New fields require a schema migration, not silent fallback. */
 public final class WorkspaceCodec {
-    public static final int SCHEMA_VERSION = 16;
+    public static final int SCHEMA_VERSION = 17;
 
     public WorkspaceLibrary decode(String json) throws IOException {
         try {
@@ -139,13 +139,19 @@ public final class WorkspaceCodec {
     private WorkspaceDefinition readDefinition(JSONObject value,int version) throws JSONException {
         JSONObject style = value.getJSONObject("style");
         int cardMode=version>=9?style.getInt("cardMode"):version>=2&&style.getBoolean("compactCards")?WorkspaceStyle.CARDS_COMPACT:WorkspaceStyle.CARDS_DEFAULT;
-        boolean topRailInPhonePortrait=version>=16?requiredBoolean(style,"topRailInPhonePortrait"):true;
+        WorkspaceStyle.PhoneRailPosition phoneRailPosition;
+        if (version >= 17) {
+            phoneRailPosition = WorkspaceStyle.PhoneRailPosition.valueOf(requiredString(style, "phoneRailPosition"));
+        } else {
+            boolean top = version < 16 || requiredBoolean(style, "topRailInPhonePortrait");
+            phoneRailPosition = top ? WorkspaceStyle.PhoneRailPosition.TOP : WorkspaceStyle.PhoneRailPosition.SIDE;
+        }
         WorkspaceStyle preferences = new WorkspaceStyle(style.getInt("backgroundStart"), style.getInt("backgroundMiddle"),
                 style.getInt("backgroundEnd"), style.getInt("portraitRailDp"), style.getInt("landscapeRailDp"),
                 (float) style.getDouble("maxRailFraction"),version>=2&&style.getBoolean("railRight"),cardMode,
                 version>=2?(float)style.getDouble("primaryScale"):1f,version>=2?style.getString("backgroundUri"):"",
                 version>=3?(float)style.getDouble("aspectRatio"):0,version>=4&&style.getBoolean("wallpaperBackground"),
-                topRailInPhonePortrait);
+                phoneRailPosition);
         List<WorkspaceCard> cards = new ArrayList<>();
         JSONArray items = value.getJSONArray("cards");
         for (int i = 0; i < items.length(); i++) {
@@ -235,7 +241,7 @@ public final class WorkspaceCodec {
                 .put("portraitRailDp", style.portraitRailDp).put("landscapeRailDp", style.landscapeRailDp)
                 .put("maxRailFraction", (double) style.maxRailFraction).put("railRight",style.railRight)
                 .put("cardMode",style.cardMode).put("primaryScale",(double)style.primaryScale).put("backgroundUri",style.backgroundUri).put("aspectRatio",(double)style.aspectRatio)
-                .put("wallpaperBackground",style.wallpaperBackground).put("topRailInPhonePortrait",style.topRailInPhonePortrait);
+                .put("wallpaperBackground",style.wallpaperBackground).put("phoneRailPosition",style.phoneRailPosition.name());
         JSONArray cards = new JSONArray();
         for (WorkspaceCard card : definition.cards) {
             JSONArray apps = new JSONArray();

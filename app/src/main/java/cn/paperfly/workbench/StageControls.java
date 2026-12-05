@@ -24,7 +24,6 @@ final class StageControls extends FrameLayout {
     private static final int BUTTON_INSET_X_DP = 2;
     private static final int BUTTON_INSET_Y_DP = 9;
     private static final int ACTION_WIDTH_DP = 38;
-    private static final int TWO_BUTTONS_MIN_DP = 84;
     private static final int THREE_BUTTONS_MIN_DP = 112;
     private static final int ICON_DP = 19;
 
@@ -79,6 +78,21 @@ final class StageControls extends FrameLayout {
         addView(strip, new LayoutParams(-2, dp(STRIP_HEIGHT_DP), Gravity.CENTER));
     }
 
+    static ImageButton compactAction(Context c, WorkbenchIcon.Kind kind, String label) {
+        ImageButton button = WorkbenchUi.iconButton(c, kind, label);
+        int outerX = WorkbenchUi.dp(c, STRIP_INSET_X_DP), outerY = WorkbenchUi.dp(c, STRIP_INSET_Y_DP);
+        int innerX = WorkbenchUi.dp(c, STRIP_PAD_X_DP + BUTTON_INSET_X_DP), innerY = WorkbenchUi.dp(c, BUTTON_INSET_Y_DP);
+        android.graphics.drawable.LayerDrawable pill = new android.graphics.drawable.LayerDrawable(new Drawable[]{
+                WorkbenchUi.glass(c, PILL_RADIUS_DP), WorkbenchUi.touch(c, 0x1cffffff, BUTTON_RADIUS_DP)});
+        pill.setLayerInset(0, outerX, outerY, outerX, outerY);
+        pill.setLayerInset(1, innerX, innerY, innerX, innerY);
+        button.setBackground(pill);
+        int pad = WorkbenchUi.dp(c, (STRIP_HEIGHT_DP - ICON_DP) / 2f);
+        button.setPadding(0, pad, 0, pad);
+        button.setStateListAnimator(null);
+        return button;
+    }
+
     View menuAnchor() { return strip; }
 
     void setChromeInteractive(boolean value) {
@@ -106,7 +120,7 @@ final class StageControls extends FrameLayout {
         int pad = dp(STRIP_PAD_X_DP);
         int inner = Math.max(dp(36), width - 2 * pad - 2 * dp(STRIP_INSET_X_DP));
         boolean showMode = width >= dp(THREE_BUTTONS_MIN_DP);
-        boolean showBack = width >= dp(TWO_BUTTONS_MIN_DP);
+        boolean showBack = width >= dp(StageLayout.SIDE_TOOLBAR_TWO_BUTTONS_DP);
         int count = 1 + (showBack ? 1 : 0) + (showMode ? 1 : 0);
         int actionWidth = Math.min(dp(ACTION_WIDTH_DP), inner / count);
         int singleWidth = Math.min(dp(44), inner);

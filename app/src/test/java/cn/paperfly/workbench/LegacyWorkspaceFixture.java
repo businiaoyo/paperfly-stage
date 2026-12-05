@@ -11,7 +11,12 @@ public final class LegacyWorkspaceFixture {
   convert(root.getJSONObject("current"),version);JSONArray saved=root.getJSONArray("saved");for(int i=0;i<saved.length();i++)convert(saved.getJSONObject(i),version);return root;
  }
  private static void convert(JSONObject definition,int version)throws Exception{
-  if(version<9){JSONObject style=definition.getJSONObject("style");style.put("compactCards",style.getInt("cardMode")==1);style.remove("cardMode");}
+  JSONObject style=definition.getJSONObject("style");
+  if(version<17){
+   Object position=style.remove("phoneRailPosition");
+   if(version==16)style.put("topRailInPhonePortrait",!"SIDE".equals(position));
+  }
+  if(version<9){style.put("compactCards",style.getInt("cardMode")==1);style.remove("cardMode");}
   if(version<7)definition.remove("options");
   else if(version<10){
    JSONObject options=definition.getJSONObject("options");

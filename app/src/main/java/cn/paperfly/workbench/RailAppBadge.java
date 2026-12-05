@@ -3,12 +3,11 @@ package cn.paperfly.workbench;
 import android.content.Context;
 import android.graphics.drawable.GradientDrawable;
 import android.view.Gravity;
-import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.TextView;
 
 /** An upright app icon for a preview corner or icon-only card, including a split-member indicator. */
-final class RailAppBadge extends FrameLayout {
+final class RailAppBadge extends RailFadeLayout {
     final ImageView icon;
     private final TextView count;
     private String name="";
