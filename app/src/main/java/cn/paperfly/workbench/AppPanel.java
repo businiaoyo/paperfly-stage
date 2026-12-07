@@ -413,7 +413,6 @@ final class AppPanel extends Dialog {
         window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
                 | WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN);
         if (bounded) {
-            box.setBackground(WorkbenchUi.glass(activity,24));
             box.setClipToOutline(true);
             setContentView(box);
             setCanceledOnTouchOutside(true);
@@ -429,6 +428,7 @@ final class AppPanel extends Dialog {
             int safeHeight = bounds.height() - safe.top - safe.bottom;
             float density = activity.getResources().getDisplayMetrics().density;
             boolean phonePortrait = AppPanelGeometry.isPhonePortrait(safeWidth, safeHeight, density);
+            box.setBackground(WorkbenchUi.glass(activity, AppPanelGeometry.cornerRadiusDp(phonePortrait)));
             int panelWidth = boundedWidth(safeWidth, safeHeight);
             int panelHeight = AppPanelGeometry.height(safeHeight, safeHeight, dp(16), phonePortrait);
             lastWidth = panelWidth;
