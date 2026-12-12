@@ -204,6 +204,7 @@ public class WorkspaceRepositoryTest {
         JSONObject migrated = new JSONObject(disk.document);
         assertEquals(WorkspaceCodec.SCHEMA_VERSION, migrated.getInt("schemaVersion"));
         assertEquals(0, migrated.getJSONObject("portraitChoices").length());
+        cn.paperfly.workbench.LegacyWorkspaceFixture.downgrade(migrated, 10);
         assertEquals(old.getJSONObject("current").toString(), migrated.getJSONObject("current").toString());
         assertEquals(old.getJSONArray("saved").toString(), migrated.getJSONArray("saved").toString());
         assertEquals(1, disk.writes);
@@ -225,6 +226,7 @@ public class WorkspaceRepositoryTest {
         JSONObject rewritten = new JSONObject(disk.document);
         assertEquals(WorkspaceCodec.SCHEMA_VERSION, rewritten.getInt("schemaVersion"));
         assertFalse(rewritten.getBoolean("autoImportRecentApps"));
+        cn.paperfly.workbench.LegacyWorkspaceFixture.downgrade(rewritten, 11);
         assertEquals(old.getJSONObject("current").toString(), rewritten.getJSONObject("current").toString());
         assertEquals(old.getJSONArray("saved").toString(), rewritten.getJSONArray("saved").toString());
     }
@@ -660,27 +662,127 @@ public class WorkspaceRepositoryTest {
         }
     }
 
-    @Test public void schema15MigratesTopRailInPhonePortraitToEnabledAndPersistsChanges() throws Exception {
-        String schema16 = codec.encode(codec.migrateLegacy("[]"));
-        JSONObject schema15 = new JSONObject(schema16).put("schemaVersion", 15);
-        schema15.getJSONObject("current").getJSONObject("style").remove("topRailInPhonePortrait");
+    @Test public void phoneRailPositionMigratesCurrentAndSavedStylesAndPersistsBottom() throws Exception {
+        JSONObject document = new JSONObject(codec.encode(codec.migrateLegacy("[]")));
+        JSONObject current = document.getJSONObject("current");
+        JSONObject style = current.getJSONObject("style");
+        style.remove("phoneRailPosition");
+        document.put("schemaVersion", 15);
+        assertEquals(WorkspaceStyle.PhoneRailPosition.TOP, codec.decode(document.toString()).current.style.phoneRailPosition);
+
+        document.put("schemaVersion", 16);
+        style.put("topRailInPhonePortrait", true);
+        JSONObject saved = new JSONObject(current.toString()).put("id", "saved-rail");
+        saved.getJSONObject("style").put("topRailInPhonePortrait", false);
+        document.getJSONArray("saved").put(saved);
+        WorkspaceLibrary migrated = codec.decode(document.toString());
+        assertEquals(WorkspaceStyle.PhoneRailPosition.TOP, migrated.current.style.phoneRailPosition);
+        assertEquals(WorkspaceStyle.PhoneRailPosition.SIDE, migrated.saved.get(0).style.phoneRailPosition);
+
+        style.put("topRailInPhonePortrait", "no");
+        assertThrows(IOException.class, () -> codec.decode(document.toString()));
         Disk disk = new Disk();
-        disk.document = schema15.toString();
+        disk.document = codec.encode(migrated);
         WorkspaceRepository repo = new WorkspaceRepository(disk);
-        WorkspaceLibrary migrated = repo.load();
-        assertTrue(migrated.current.style.topRailInPhonePortrait);
-
-        WorkspaceStyle base = migrated.current.style;
-        WorkspaceStyle disabled = new WorkspaceStyle(base.backgroundStart, base.backgroundMiddle, base.backgroundEnd,
-                base.portraitRailDp, base.landscapeRailDp, base.maxRailFraction, base.railRight, base.cardMode,
-                base.primaryScale, base.backgroundUri, base.aspectRatio, base.wallpaperBackground, false);
-        repo.saveCurrent(new WorkspaceDefinition(migrated.current.id, migrated.current.name, migrated.current.cards, disabled, migrated.current.options));
-        assertFalse(new WorkspaceRepository(disk).load().current.style.topRailInPhonePortrait);
-
+        repo.saveCurrent(new WorkspaceDefinition(migrated.current.id, migrated.current.name, migrated.current.cards,
+                WorkspaceStyle.DEFAULT, migrated.current.options));
+        WorkspaceLibrary reloaded = new WorkspaceRepository(disk).load();
+        assertEquals(WorkspaceStyle.PhoneRailPosition.BOTTOM, reloaded.current.style.phoneRailPosition);
+        assertEquals(WorkspaceStyle.PhoneRailPosition.SIDE, reloaded.saved.get(0).style.phoneRailPosition);
         JSONObject corrupt = new JSONObject(disk.document);
-        corrupt.getJSONObject("current").getJSONObject("style").put("topRailInPhonePortrait", "no");
-        disk.document = corrupt.toString();
-        assertThrows(IOException.class, () -> new WorkspaceRepository(disk).load());
+        corrupt.getJSONObject("current").getJSONObject("style").put("phoneRailPosition", "unknown");
+        assertThrows(IOException.class, () -> codec.decode(corrupt.toString()));
+    }
+
+    @Test public void bothSchema21FormatsMigrateCurrentAndSavedRailPositions() throws Exception {
+        JSONObject preview = new JSONObject(codec.encode(codec.migrateLegacy("[]")));
+        JSONObject current = preview.getJSONObject("current");
+        JSONObject saved = new JSONObject(current.toString()).put("id", "saved-rail");
+        current.getJSONObject("style").put("phoneRailPosition", "BOTTOM");
+        saved.getJSONObject("style").put("phoneRailPosition", "SIDE").put("railHidden", true);
+        preview.getJSONArray("saved").put(saved);
+
+        JSONObject upstream = cn.paperfly.workbench.LegacyWorkspaceFixture.downgrade(new JSONObject(preview.toString()), 21);
+        upstream.getJSONObject("menuPreferences").put("powerOverlay", true);
+        preview.put("schemaVersion", 21).getJSONObject("menuPreferences").remove("powerOverlay");
+
+        for (JSONObject old : Arrays.asList(preview, upstream)) {
+            Disk disk = new Disk();
+            disk.document = old.toString();
+            new WorkspaceRepository(disk).load();
+            assertEquals(WorkspaceCodec.SCHEMA_VERSION, new JSONObject(disk.document).getInt("schemaVersion"));
+            WorkspaceLibrary restored = new WorkspaceRepository(disk).load();
+            assertEquals(old == preview ? WorkspaceStyle.PhoneRailPosition.BOTTOM : WorkspaceStyle.PhoneRailPosition.TOP,
+                    restored.current.style.phoneRailPosition);
+            assertEquals(WorkspaceStyle.PhoneRailPosition.SIDE, restored.saved.get(0).style.phoneRailPosition);
+            assertTrue(restored.saved.get(0).style.railHidden);
+            assertEquals(old == upstream, restored.menuPreferences.powerOverlay);
+        }
+    }
+
+    @Test public void bothSchema22FormatsKeepRailAndImeSettingsAcrossUpgrade() throws Exception {
+        String ime = "com.example.keyboard";
+        JSONObject preview = new JSONObject(codec.encode(codec.migrateLegacy("[]")));
+        JSONObject current = preview.getJSONObject("current");
+        current.getJSONObject("style").put("phoneRailPosition", "BOTTOM").put("railRight", true);
+        JSONObject saved = new JSONObject(current.toString()).put("id", "saved-rail");
+        saved.getJSONObject("style").put("phoneRailPosition", "SIDE").put("railHidden", true);
+        preview.getJSONArray("saved").put(saved);
+        preview.getJSONObject("menuPreferences").put("powerOverlay", true);
+
+        JSONObject upstream = cn.paperfly.workbench.LegacyWorkspaceFixture.downgrade(new JSONObject(preview.toString()), 22);
+        upstream.getJSONObject("imeWidthCompat").put(ime, "NATIVE_1_1");
+        preview.put("schemaVersion", 22).remove("imeWidthCompat");
+
+        for (JSONObject old : Arrays.asList(preview, upstream)) {
+            Disk disk = new Disk();
+            disk.document = old.toString();
+            WorkspaceRepository repo = new WorkspaceRepository(disk);
+            WorkspaceLibrary migrated = repo.load();
+            assertEquals(old == preview ? ImeWidthCompatChoice.AUTO : ImeWidthCompatChoice.NATIVE_1_1,
+                    migrated.imeWidthCompat(ime));
+            assertEquals(WorkspaceCodec.SCHEMA_VERSION, new JSONObject(disk.document).getInt("schemaVersion"));
+            repo.setImeWidthCompat(ime, ImeWidthCompatChoice.ALIGN_WIDTH);
+
+            WorkspaceLibrary reopened = new WorkspaceRepository(disk).load();
+            assertEquals(ImeWidthCompatChoice.ALIGN_WIDTH, reopened.imeWidthCompat(ime));
+            assertEquals(old == preview ? WorkspaceStyle.PhoneRailPosition.BOTTOM : WorkspaceStyle.PhoneRailPosition.TOP,
+                    reopened.current.style.phoneRailPosition);
+            assertEquals(WorkspaceStyle.PhoneRailPosition.SIDE, reopened.saved.get(0).style.phoneRailPosition);
+            assertTrue(reopened.current.style.railRight);
+            assertTrue(reopened.saved.get(0).style.railHidden);
+            assertTrue(reopened.menuPreferences.powerOverlay);
+        }
+    }
+
+    @Test public void migratesUpstreamAndPreviewRailSettingsWithoutLosingSavedLayouts() throws Exception {
+        JSONObject source = new JSONObject(codec.encode(codec.migrateLegacy("[]")));
+        JSONObject saved = new JSONObject(source.getJSONObject("current").toString()).put("id", "saved-rail");
+        source.getJSONArray("saved").put(saved);
+        for (int version : new int[]{17, 20}) {
+            JSONObject upstream = cn.paperfly.workbench.LegacyWorkspaceFixture.downgrade(new JSONObject(source.toString()), version);
+            upstream.getJSONObject("current").getJSONObject("style").put("topRailInPhonePortrait", false);
+            JSONObject savedStyle = upstream.getJSONArray("saved").getJSONObject(0).getJSONObject("style");
+            if (version == 20) savedStyle.put("railHidden", true);
+            upstream.getJSONObject("menuPreferences").put("railKeepActive", true);
+            WorkspaceLibrary migrated = codec.decode(upstream.toString());
+            assertEquals(WorkspaceStyle.PhoneRailPosition.SIDE, migrated.current.style.phoneRailPosition);
+            assertEquals(WorkspaceStyle.PhoneRailPosition.TOP, migrated.saved.get(0).style.phoneRailPosition);
+            assertEquals(version == 20, migrated.saved.get(0).style.railHidden);
+            assertTrue(migrated.menuPreferences.railKeepActive);
+        }
+        JSONObject preview = cn.paperfly.workbench.LegacyWorkspaceFixture.downgrade(source, 17);
+        for (JSONObject definition : Arrays.asList(preview.getJSONObject("current"), preview.getJSONArray("saved").getJSONObject(0))) {
+            definition.getJSONObject("style").remove("topRailInPhonePortrait");
+        }
+        preview.getJSONObject("current").getJSONObject("style").put("phoneRailPosition", "BOTTOM");
+        preview.getJSONArray("saved").getJSONObject(0).getJSONObject("style").put("phoneRailPosition", "SIDE");
+        preview.getJSONObject("menuPreferences").put("railKeepActive", true);
+        WorkspaceLibrary reloaded = codec.decode(codec.encode(codec.decode(preview.toString())));
+        assertEquals(WorkspaceStyle.PhoneRailPosition.BOTTOM, reloaded.current.style.phoneRailPosition);
+        assertEquals(WorkspaceStyle.PhoneRailPosition.SIDE, reloaded.saved.get(0).style.phoneRailPosition);
+        assertFalse(reloaded.menuPreferences.railKeepActive);
+        assertEquals(WorkspaceStyle.PhoneRailPosition.BOTTOM, reloaded.current.style.withRailHidden(true).withRailHidden(false).phoneRailPosition);
     }
 
     @Test public void schema17MigratesReloadPolicyToKeepRunningPersistsAndIsolatesSavedRecipes() throws Exception {

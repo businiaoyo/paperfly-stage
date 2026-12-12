@@ -1,6 +1,6 @@
 package cn.paperfly.workbench;
 
-/** Distinguishes card taps, vertical browsing, direct inward merges and horizontal dismissal. */
+/** Locks each gesture to browsing or sorting along the rail, or merging and dismissing across it. */
 final class RailGesture {
     static final int NONE = 0, HORIZONTAL = 1, VERTICAL = 2;
     private static final int VELOCITY_SAMPLES = 12;
@@ -15,6 +15,7 @@ final class RailGesture {
     private boolean hasTimestamps;
     float dx, dy;
     int axis;
+    private int reorderStart, reorderTarget;
 
     RailGesture(float slop) { this.slop = slop; }
 
@@ -27,6 +28,7 @@ final class RailGesture {
         dx = dy = 0f;
         lockDx = lockDy = 0f;
         axis = NONE;
+        clearReorder();
         lockedDirection = 0;
         sampleCount = 0;
         sampleHead = 0;
@@ -59,13 +61,14 @@ final class RailGesture {
         move(x, y, -1L, true, false);
     }
 
-    void move(float x, float y, long timeMs, boolean canScroll, boolean topRail) {
+    void move(float x, float y, long timeMs, boolean canScroll, boolean horizontalRail) {
         dx = x - startX; dy = y - startY;
         if (hasTimestamps && timeMs >= 0L) recordSample(x, y, timeMs);
         if (axis != NONE) return;
         float adx = Math.abs(dx), ady = Math.abs(dy);
         if (Math.max(adx, ady) <= slop) return;
-        if (topRail) {
+        if (reorderStart > 0) canScroll = true; // Prefer the dominant axis after a long press.
+        if (horizontalRail) {
             if (canScroll) {
                 if (ady > adx * 1.05f || (Math.hypot(adx, ady) > slop * 2f && ady > adx)) axis = VERTICAL;
                 else if (adx > ady * 1.05f || (Math.hypot(adx, ady) > slop * 2f && adx > ady)) axis = HORIZONTAL;
@@ -91,6 +94,35 @@ final class RailGesture {
         }
     }
 
+    void armReorder(int slot) {
+        reorderStart = slot;
+        reorderTarget = 0;
+    }
+
+    int reorderTarget() { return reorderTarget; }
+
+    // Slot zero belongs to the primary card. The trailing add button is outside the session.
+    boolean updateReorder(boolean horizontal, float spacing, int count, float scrolled) {
+        if (reorderStart <= 0 || reorderStart >= count || spacing <= 0
+                || axis != (horizontal ? HORIZONTAL : VERTICAL)) return false;
+        float distance = (horizontal ? dx : dy) + scrolled;
+        int steps = Math.round(Math.abs(distance) / spacing);
+        int target = reorderStart + (distance < 0 ? -steps : steps);
+        reorderTarget = Math.max(1, Math.min(count - 1, target));
+        return true;
+    }
+
+    // Only neighbours yield while dragging. The selected card follows the pointer from its
+    // original slot, and the workspace order is updated once, on release.
+    int previewSlot(int slot) {
+        if (reorderTarget == 0) return slot;
+        if (slot > reorderStart && slot <= reorderTarget) return slot - 1;
+        if (slot < reorderStart && slot >= reorderTarget) return slot + 1;
+        return slot;
+    }
+
+    void clearReorder() { reorderStart = reorderTarget = 0; }
+
     float dragDx() { return axis == HORIZONTAL ? dx - lockDx : 0f; }
 
     float dragDy() { return axis == VERTICAL ? dy - lockDy : 0f; }
@@ -99,8 +131,8 @@ final class RailGesture {
         return axis == HORIZONTAL && (railRight ? lockedDirection > 0 : lockedDirection < 0);
     }
 
-    boolean lockedOutwardTopRail() {
-        return axis == VERTICAL && lockedDirection < 0;
+    boolean lockedOutwardHorizontalRail(boolean bottom) {
+        return axis == VERTICAL && (bottom ? lockedDirection > 0 : lockedDirection < 0);
     }
 
     float velocityX() { return axisVelocity(sampleX); }
@@ -167,42 +199,34 @@ final class RailGesture {
         return Math.abs(dx) >= minFlingDistance;
     }
 
-    float dismissTopRailThreshold(float cardHeight, float minimumDistance, float windowTop) {
-        float distance = Math.max(minimumDistance, cardHeight * .32f);
-        float available = startY - windowTop;
-        // Top rail cards start near the top edge, so cap dismissal distance to reachable travel.
-        float reachableDistance = Math.max(2 * slop, available * .65f);
-        return Math.min(distance, reachableDistance);
+    private float horizontalRailDismissThreshold(float height, float minimum, float available) {
+        return Math.min(Math.max(minimum, height * .32f), Math.max(2 * slop, available * .65f));
     }
 
-    boolean pastDismissTopRail(float cardHeight, float minimumDistance, float windowTop) {
-        return axis == VERTICAL && dy < 0f
-                && -dy >= dismissTopRailThreshold(cardHeight, minimumDistance, windowTop);
+    boolean pastDismissHorizontalRail(float height, float minimum, float outerEdge, boolean bottom) {
+        float available = bottom ? outerEdge - startY : startY - outerEdge;
+        float outward = bottom ? dy : -dy;
+        return axis == VERTICAL && outward > 0 && outward >= horizontalRailDismissThreshold(height, minimum, available);
     }
 
-    boolean dismissTopRail(float cardHeight, float minimumDistance, float windowTop) {
-        return dismissTopRail(cardHeight, minimumDistance, windowTop, 0f);
-    }
-
-    boolean dismissTopRail(float cardHeight, float minimumDistance, float windowTop, float minFlingVelocity) {
-        if (axis != VERTICAL || dy >= 0f) return false;
-        float threshold = dismissTopRailThreshold(cardHeight, minimumDistance, windowTop);
-        float towardDismiss = -velocityY();
-        if (-dy >= threshold) {
-            return minFlingVelocity <= 0f || towardDismiss > -minFlingVelocity;
-        }
-        if (minFlingVelocity <= 0f || towardDismiss < minFlingVelocity) return false;
-        float available = startY - windowTop;
+    boolean dismissHorizontalRail(float height, float minimum, float outerEdge, boolean bottom, float minFlingVelocity) {
+        float outward = bottom ? dy : -dy;
+        if (axis != VERTICAL || outward <= 0f) return false;
+        float available = bottom ? outerEdge - startY : startY - outerEdge;
+        float threshold = horizontalRailDismissThreshold(height, minimum, available);
+        float velocity = bottom ? velocityY() : -velocityY();
+        if (outward >= threshold) return minFlingVelocity <= 0f || velocity > -minFlingVelocity;
+        if (minFlingVelocity <= 0f || velocity < minFlingVelocity) return false;
         float minFlingDistance = Math.max(slop * 1.5f, Math.min(threshold * .45f, available * .45f));
-        return -dy >= minFlingDistance;
+        return outward >= minFlingDistance;
     }
 
     boolean towardMain(boolean railRight) {
         return axis == HORIZONTAL && (railRight ? dx < 0 && lockedDirection <= 0 : dx > 0 && lockedDirection >= 0);
     }
 
-    boolean towardMainTopRail() {
-        return axis == VERTICAL && dy > 0 && lockedDirection >= 0;
+    boolean towardMainHorizontalRail(boolean bottom) {
+        return axis == VERTICAL && (bottom ? dy < 0 && lockedDirection <= 0 : dy > 0 && lockedDirection >= 0);
     }
 
     float mergeProgress(float railWidth, boolean railRight) {
@@ -210,8 +234,8 @@ final class RailGesture {
         return Math.max(0, Math.min(1, inward / Math.max(1, railWidth)));
     }
 
-    float mergeProgressTopRail(float railHeight) {
-        return Math.max(0, Math.min(1, dy / Math.max(1, railHeight)));
+    float mergeProgressHorizontalRail(float railHeight, boolean bottom) {
+        return Math.max(0, Math.min(1, (bottom ? -dy : dy) / Math.max(1, railHeight)));
     }
 
     boolean tap() { return axis == NONE && Math.max(Math.abs(dx), Math.abs(dy)) <= slop; }

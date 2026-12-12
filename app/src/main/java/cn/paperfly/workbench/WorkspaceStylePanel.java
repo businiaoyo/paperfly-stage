@@ -48,10 +48,16 @@ final class WorkspaceStylePanel {
             WorkbenchUi.section(box,"背景");box.addView(backgrounds);
             WorkbenchUi.space(box,8);dialog.row(WorkbenchIcon.Kind.IMAGE,"选择背景图片",value.wallpaperBackground?"当前：桌面壁纸 · 虚化":value.backgroundUri.isEmpty()?"当前：颜色背景":"当前：自选图片",true,false,image);
         }
-        WorkbenchUi.section(box,parallel?"侧栏（仅工作台生效）":"侧栏");
+        WorkbenchUi.section(box,parallel?"窄屏竖屏卡片栏位置（仅工作台生效）":"窄屏竖屏卡片栏位置");
+        WorkspaceStyle.PhoneRailPosition[] positions={WorkspaceStyle.PhoneRailPosition.TOP,WorkspaceStyle.PhoneRailPosition.BOTTOM,WorkspaceStyle.PhoneRailPosition.SIDE};
+        WorkbenchUi.Choices phoneRail=new WorkbenchUi.Choices(c,new String[]{"顶部","底部","侧边"},java.util.Arrays.asList(positions).indexOf(value.phoneRailPosition));
+        phoneRail.setContentDescription("窄屏竖屏卡片栏位置");
+        box.addView(phoneRail);
+        WorkbenchUi.section(box,"侧栏位置");
+        WorkbenchUi.Choices railSide=new WorkbenchUi.Choices(c,new String[]{"左侧","右侧"},value.railRight?1:0);
+        railSide.setContentDescription("侧栏位置");
+        box.addView(railSide);
         Switch hideRail=WorkbenchUi.toggle(c,box,"隐藏侧栏","隐藏侧边卡片栏以扩展主应用宽度，轻点顶部「···」打开菜单",value.railHidden);
-        Switch topPhoneRail=WorkbenchUi.toggle(c,box,"手机竖屏使用顶部卡片栏","窄屏竖屏时将卡片栏置顶，主应用铺满宽度",value.topRailInPhonePortrait);
-        Switch right=WorkbenchUi.toggle(c,box,"侧栏放在右侧",null,value.railRight);
         TextView cardLabel=WorkbenchUi.text(c,"卡片样式",14,WorkbenchUi.INK);cardLabel.setPadding(WorkbenchUi.dp(c,4),WorkbenchUi.dp(c,12),0,WorkbenchUi.dp(c,8));box.addView(cardLabel);
         WorkbenchUi.Choices cards=new WorkbenchUi.Choices(c,new String[]{"默认","紧凑","仅图标"},value.cardMode);cards.setContentDescription("卡片样式");box.addView(cards);
         TextView cardHint=WorkbenchUi.text(c,"紧凑与仅图标均收窄侧栏、扩大主区；卡片间距保持一致",12,WorkbenchUi.MUTED);cardHint.setPadding(WorkbenchUi.dp(c,4),WorkbenchUi.dp(c,8),WorkbenchUi.dp(c,4),0);cardHint.setMaxLines(2);box.addView(cardHint);
@@ -89,10 +95,12 @@ final class WorkspaceStylePanel {
             WorkbenchUi.space(box,8);dialog.row(WorkbenchIcon.Kind.IMAGE,"选择背景图片",value.wallpaperBackground?"当前：桌面壁纸 · 虚化":value.backgroundUri.isEmpty()?"当前：颜色背景":"当前：自选图片",true,false,image);
         }
         dialog.action("取消",false,dialog::dismiss);dialog.action("应用",true,()->{
+            boolean railRight=railSide.selected()==1;
+            WorkspaceStyle.PhoneRailPosition railPosition=positions[phoneRail.selected()];
             int selected=backgrounds.selected,rail=width.getProgress()==initialWidthProgress?value.landscapeRailDp:width.getProgress()+70;int[] colors=selected<2?new int[]{value.backgroundStart,value.backgroundMiddle,value.backgroundEnd}:PALETTES[selected-2];
             ImeWidthCompatChoice nextImeChoice=imeChoices==null?null:imeChoiceAt(imeChoices.selected());
             boolean imeChoiceChanged=imeCompat!=null&&nextImeChoice!=null&&nextImeChoice!=imeCompat.currentChoice;
-            boolean styleUnchanged=selected==0&&rail==value.landscapeRailDp&&right.isChecked()==value.railRight&&topPhoneRail.isChecked()==value.topRailInPhonePortrait&&hideRail.isChecked()==value.railHidden&&cards.selected()==value.cardMode
+            boolean styleUnchanged=selected==0&&rail==value.landscapeRailDp&&railRight==value.railRight&&railPosition==value.phoneRailPosition&&hideRail.isChecked()==value.railHidden&&cards.selected()==value.cardMode
                     &&scale.getProgress()+60==Math.round(value.primaryScale*100)&&aspect.selected()==initialAspect;
             if(styleUnchanged){
                 dialog.runAfterDismiss(()->{
@@ -102,8 +110,8 @@ final class WorkspaceStylePanel {
                 return;
             }
             WorkspaceStyle changed=new WorkspaceStyle(colors[0],colors[1],colors[2],rail==value.landscapeRailDp?value.portraitRailDp:Math.max(70,Math.round(rail*.59f)),rail,
-                    rail==value.landscapeRailDp?value.maxRailFraction:Math.max(.35f,value.maxRailFraction),right.isChecked(),cards.selected(),(scale.getProgress()+60)/100f,
-                    selected==0?value.backgroundUri:"",aspects[aspect.selected()],selected==1||(selected==0&&value.wallpaperBackground),topPhoneRail.isChecked(),hideRail.isChecked());
+                    rail==value.landscapeRailDp?value.maxRailFraction:Math.max(.35f,value.maxRailFraction),railRight,cards.selected(),(scale.getProgress()+60)/100f,
+                    selected==0?value.backgroundUri:"",aspects[aspect.selected()],selected==1||(selected==0&&value.wallpaperBackground),railPosition,hideRail.isChecked());
             dialog.runAfterDismiss(()->{
                 if(imeChoiceChanged&&imeCompat.applyChoice!=null){
                     imeCompat.applyChoice.accept(nextImeChoice,()->apply.accept(changed,parallel));

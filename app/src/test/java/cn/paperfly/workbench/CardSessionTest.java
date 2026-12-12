@@ -1,4 +1,5 @@
 package cn.paperfly.workbench;
+import cn.paperfly.workbench.data.WorkspaceCodec;
 import cn.paperfly.workbench.model.*;
 import java.util.*;
 import org.junit.Test;
@@ -33,6 +34,46 @@ public class CardSessionTest {
     @Test public void removingFocusedMemberKeepsRestOfGroupAndFallsBackFocus(){
         WorkspaceDraft draft=draft();CardSession s=new CardSession();s.bind(draft);s.add(1,"a/.Main");s.add(2,"b/.Main");s.mergeIntoPrimary(2);s.select(2);s.remove(2);
         assertEquals(1,s.primary());assertEquals(1,s.size());assertEquals(3,draft.snapshot().cards.size());assertEquals(1,draft.snapshot().cards.get(0).apps.size());
+    }
+    @Test public void railDragReorderMovesOnlySideCardsAndKeepsPrimaryInPlace(){
+        WorkspaceDraft draft=draft();CardSession s=new CardSession();s.bind(draft);
+        s.add(1,"a/.Main");s.add(2,"b/.Main");s.add(3,"c/.Main");s.add(4,"missing/.Main");
+        assertEquals(0,s.slotOf(1));assertEquals(3,s.slotOf(4));
+        assertFalse(s.moveToSlot(1,2));
+        assertFalse(s.moveToSlot(4,0));
+        assertFalse(s.moveToSlot(4,4));
+        assertTrue(s.moveToSlot(4,1));
+        assertEquals(1,s.slotOf(4));assertEquals(2,s.slotOf(2));assertEquals(3,s.slotOf(3));
+        assertTrue(s.moveToSlot(2,3));
+        assertEquals(1,s.slotOf(4));assertEquals(2,s.slotOf(3));assertEquals(3,s.slotOf(2));
+        assertEquals("a",draft.snapshot().cards.get(0).id);
+    }
+    @Test public void sortingMovesAnEntireGroupAndRestoresOrderAfterReload() throws java.io.IOException {
+        WorkspaceDraft draft = draft();
+        CardSession session = new CardSession();
+        session.bind(draft);
+        session.add(1, "a/.Main");
+        session.add(2, "b/.Main");
+        session.add(3, "c/.Main");
+        session.add(4, "missing/.Main");
+        session.mergeIntoPrimary(2);
+        session.select(3);
+        WorkspaceCard group = session.card(1);
+        assertTrue(session.moveToSlot(2, 2));
+        assertSame(group, draft.snapshot().cards.get(2));
+        assertSame(group, session.card(1));
+        assertEquals(3, session.primary());
+        assertEquals(2, session.slotOf(1));
+        assertEquals(2, session.slotOf(2));
+        CardSession restored = new CardSession();
+        WorkspaceCodec codec = new WorkspaceCodec();
+        String saved = codec.encode(new WorkspaceLibrary(draft.snapshot(), Collections.emptyList()));
+        restored.bind(new WorkspaceDraft(codec.decode(saved).current));
+        restored.add(1, "a/.Main");
+        restored.add(2, "b/.Main");
+        restored.add(3, "c/.Main");
+        restored.add(4, "missing/.Main");
+        assertEquals(session.activeCardIds(), restored.activeCardIds());
     }
     @Test public void groupingDoesNotChangePreviouslySavedSnapshot(){WorkspaceDraft d=draft();WorkspaceDefinition before=d.snapshot();CardSession s=new CardSession();s.bind(d);s.add(1,"a/.Main");s.add(2,"b/.Main");s.mergeIntoPrimary(2);s.splitOptions(.7f,2);
         assertEquals(4,before.cards.size());assertEquals(1,before.cards.get(0).apps.size());assertEquals(.7f,d.snapshot().cards.get(0).firstWeight,0);assertEquals(2,d.snapshot().cards.get(0).axis);}

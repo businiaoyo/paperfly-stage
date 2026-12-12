@@ -56,9 +56,9 @@ public class StagePerspectiveTest {
             assertArrayEquals(point(app,x,y),point(add,x*.25f,y*.25f),.001f);
     }
 
-    @Test public void visibleCardsAndScrolledAddStayInsideRailInBothModesAndOrientations() {
+    @Test public void visibleCardsAndLastScrolledPreviewStayInsideRailInBothModesAndOrientations() {
         for(boolean portrait:new boolean[]{false,true})for(boolean full:new boolean[]{false,true}) {
-            StageLayout layout=new StageLayout(portrait?1904:3040,portrait?2900:1764,2.75f,full,5,WorkspaceStyle.DEFAULT);
+            StageLayout layout=new StageLayout(portrait?1904:3040,portrait?2900:1764,2.75f,full,6,WorkspaceStyle.DEFAULT);
             for(int slot=1;slot<=5;slot++) {
                 StageLayout.Bounds b=layout.target(slot,slot==5?layout.clampOffset(Float.MAX_VALUE):0);
                 StageLayout.CardPose p=new StageLayout.CardPose();p.set(b.left,b.top,b.width()/1920,1920,28,layout.perspectiveHorizon());

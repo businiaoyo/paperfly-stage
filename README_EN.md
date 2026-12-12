@@ -6,7 +6,7 @@
 
 **A live multi-app workspace built for Android tablets and phones**
 
-Keep your active apps live in a side or top card rail so you can see them at a glance. Tap to swap the primary window seamlessly, drag into the main stage to split-screen, and launch your favorite app combinations in one tap.
+Keep your active apps live in a side, top, or bottom card rail so you can see them at a glance. Tap to swap the primary window seamlessly, drag into the main stage to split-screen, and launch your favorite app combinations in one tap.
 
 <p>
   <a href="https://github.com/businiaoyo/paperfly-stage/releases/latest">
@@ -45,8 +45,8 @@ Keep your active apps live in a side or top card rail so you can see them at a g
 
 | Feature | Experience |
 | --- | --- |
-| **Live Cards, Seamless Switching** | Side and top rail cards render live app surfaces. Tap to smoothly promote any card to the main stage while the previous app moves back to the rail with its state intact—no restarts, no reloads. |
-| **Built for Tablets & Phones** | Uses an immersive perspective side rail on tablets and landscape screens, and automatically switches to a **top horizontal card rail** in phone portrait mode with a full-width 1:1 main app for effortless one-handed use. |
+| **Live Cards, Seamless Switching** | Cards in all three rail positions render live app surfaces. Tap to smoothly promote any card to the main stage while the previous app moves back to the rail with its state intact—no restarts, no reloads. |
+| **Built for Tablets & Phones** | Uses an immersive perspective side rail on tablets and landscape screens, and offers **bottom, top, or side** placement on narrow portrait screens. A horizontal rail leaves the full width for the main app. |
 | **Flexible Split-Screen & Viewport Adaptation** | Drag a rail card straight into the stage to split-screen, or switch to freeform windows and **12 multitasking layouts**. Portrait-locked apps center cleanly in landscape as borderless rounded windows with 4 aspect ratios and 3 text-scale presets. |
 | **High Refresh Rate & Cross-App Handoff** | On Android 14+, virtual displays match the physical screen's peak refresh rate (tested at 144 / 240 Hz). When an app opens another app already in the stage, the target card automatically takes focus on the main stage. |
 | **App Sets & Independent Cloned Apps** | Save multi-app workflows as App Sets and pin them as home screen shortcuts for one-tap launch. Cloned/dual apps are recognized independently and can run side by side with their original counterparts and persist across restarts. |
@@ -82,11 +82,12 @@ The Dock can be hidden or set to auto-hide, and frequently used toggles (**Keep 
 
 ## Phone Portrait Mode
 
-On narrow screens such as phones in portrait orientation, PaperFly Stage automatically switches to a **top horizontal card rail**, eliminating cramped side-by-side layouts:
+Under **Appearance & Scale**, choose **Bottom**, **Top**, or **Side** for narrow portrait screens. New workspaces default to Bottom. Existing workspaces retain their previous position.
 
-- **Full-Width 1:1 Main View**: The primary app fills the entire screen width, and extends all the way to the bottom when the Dock is hidden with virtually zero wasted space.
-- **Intuitive One-Handed Gestures**: Swipe horizontally across the top rail to browse cards, **tap to swap seamlessly**, **drag downward into the main stage for top/bottom split-screen**, and **swipe upward to dismiss a card**. A compact `···` menu pill sits centered along the top edge of the main card.
-- **Automatic Orientation Switching**: Automatically stays on the left/right side rail on tablets or landscape phones, and can be switched manually anytime under **Appearance & Scale**.
+- Swipe along a horizontal rail to browse cards. Tap a card to switch apps, drag it toward the main app to split the view, or swipe outward to dismiss it.
+- Long-press a card and drag left or right on a top or bottom rail, or up or down on a side rail. Hold near the edge to scroll. Release to save the order.
+- The menu and Dock buttons stay at the left end of either horizontal rail. Opening the Dock lifts the bottom rail above it.
+- Landscape and wider screens use the side rail. Choose **Left** or **Right** independently, or hide the rail and use the top menu handle to show it again.
 
 <div align="center">
 <table>

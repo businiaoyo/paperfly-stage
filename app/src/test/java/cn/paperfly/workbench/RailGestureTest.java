@@ -1,4 +1,5 @@
 package cn.paperfly.workbench;
+import cn.paperfly.workbench.model.WorkspaceStyle;
 import org.junit.Test;
 import static org.junit.Assert.*;
 
@@ -50,23 +51,42 @@ public final class RailGestureTest {
         RailGesture merge = new RailGesture(8);
         merge.begin(200, 120);
         merge.move(202, 160);
-        assertTrue(merge.towardMainTopRail());
-        assertFalse(merge.dismissTopRail(300, 48, 0));
-        assertEquals(.2f, merge.mergeProgressTopRail(200), .0001f);
+        assertTrue(merge.towardMainHorizontalRail(false));
+        assertFalse(merge.dismissHorizontalRail(300, 48, 0, false, 0));
+        assertEquals(.2f, merge.mergeProgressHorizontalRail(200,false), .0001f);
 
         RailGesture scroll = new RailGesture(8);
         scroll.begin(200, 120);
         scroll.move(260, 122);
         assertEquals(RailGesture.HORIZONTAL, scroll.axis);
-        assertFalse(scroll.towardMainTopRail());
-        assertFalse(scroll.dismissTopRail(300, 48, 0));
+        assertFalse(scroll.towardMainHorizontalRail(false));
+        assertFalse(scroll.dismissHorizontalRail(300, 48, 0, false, 0));
 
         RailGesture dismiss = new RailGesture(12);
         dismiss.begin(200, 110);
         dismiss.move(202, 60);
-        assertFalse(dismiss.dismissTopRail(320, 48, 0));
+        assertFalse(dismiss.dismissHorizontalRail(320, 48, 0, false, 0));
         dismiss.move(202, 20);
-        assertTrue(dismiss.dismissTopRail(320, 48, 0));
+        assertTrue(dismiss.dismissHorizontalRail(320, 48, 0, false, 0));
+    }
+    @Test public void bottomRailMergesUpwardAndDismissesOnlyOutwardBeforeTheScreenEdge() {
+        RailGesture gesture = new RailGesture(8);
+        gesture.begin(200, 760);
+        gesture.move(203, 710);
+        assertTrue(gesture.towardMainHorizontalRail(true));
+        assertEquals(.25f, gesture.mergeProgressHorizontalRail(200, true), .0001f);
+        assertFalse(gesture.dismissHorizontalRail(300, 48, 800, true, 0));
+
+        gesture.begin(200, 760);
+        gesture.move(260, 765);
+        assertEquals(RailGesture.HORIZONTAL, gesture.axis);
+        assertFalse(gesture.dismissHorizontalRail(300, 48, 800, true, 0));
+        gesture.begin(200, 760);
+        gesture.move(203, 780);
+        assertFalse(gesture.towardMainHorizontalRail(true));
+        assertFalse(gesture.dismissHorizontalRail(300, 48, 800, true, 0));
+        gesture.move(203, 795);
+        assertTrue(gesture.dismissHorizontalRail(300, 48, 800, true, 0));
     }
 
     @Test public void quickFlickDismissesBelowDistanceThresholdWhileSlowDragOrMicroMoveDoesNot() {
@@ -129,7 +149,7 @@ public final class RailGestureTest {
         topNonScrollable.begin(300, 180, 0);
         topNonScrollable.move(334, 150, 24, false, true);
         assertEquals(RailGesture.VERTICAL, topNonScrollable.axis);
-        assertTrue(topNonScrollable.lockedOutwardTopRail());
+        assertTrue(topNonScrollable.lockedOutwardHorizontalRail(false));
     }
 
     @Test public void outwardLockPreventsPullBackFromHijackingIntoMergeAndSubtractsSlopJump() {
@@ -153,9 +173,25 @@ public final class RailGestureTest {
         topRail.begin(300, 180, 0);
         topRail.move(300, 154, 16, true, true);
         assertEquals(-2f, topRail.dragDy(), .01f);
-        assertTrue(topRail.lockedOutwardTopRail());
+        assertTrue(topRail.lockedOutwardHorizontalRail(false));
         topRail.move(300, 195, 40, true, true);
-        assertFalse(topRail.towardMainTopRail());
+        assertFalse(topRail.towardMainHorizontalRail(false));
+    }
+
+    @Test public void bottomRailFlicksOutwardAndCancelsOnPullback() {
+        RailGesture gesture = new RailGesture(20);
+        gesture.begin(300, 950, 0);
+        gesture.sample(300, 990, 15);
+        gesture.move(300, 1015, 30, true, true);
+        assertTrue(gesture.lockedOutwardHorizontalRail(true));
+        assertFalse(gesture.pastDismissHorizontalRail(360, 100, 1300, true));
+        assertTrue(gesture.dismissHorizontalRail(360, 100, 1300, true, 650));
+        gesture.move(300, 1120, 50, true, true);
+        gesture.move(300, 1070, 70, true, true);
+        assertTrue(gesture.pastDismissHorizontalRail(360, 100, 1300, true));
+        assertFalse(gesture.dismissHorizontalRail(360, 100, 1300, true, 650));
+        gesture.move(300, 910, 90, true, true);
+        assertFalse(gesture.towardMainHorizontalRail(true));
     }
 
     @Test public void topRailQuickFlickAndHistoricalSamplesWorkAccurately() {
@@ -166,6 +202,81 @@ public final class RailGestureTest {
         topFlick.move(300, 155, 30, true, true);
         assertEquals(RailGesture.VERTICAL, topFlick.axis);
         assertTrue(topFlick.velocityY() < -2000f);
-        assertTrue(topFlick.dismissTopRail(360, 100, 0, 650));
+        assertTrue(topFlick.dismissHorizontalRail(360, 100, 0, false, 650));
+    }
+
+    @Test public void allRailsReorderAtHalfACardInAllStyles() {
+        for (WorkspaceStyle.PhoneRailPosition position : WorkspaceStyle.PhoneRailPosition.values()) {
+            for (int mode : new int[]{WorkspaceStyle.CARDS_DEFAULT, WorkspaceStyle.CARDS_COMPACT, WorkspaceStyle.CARDS_ICONS}) {
+                WorkspaceStyle style = new WorkspaceStyle(0,0,0,112,190,.19f,false,mode,1f,"",0,true,position);
+                StageLayout layout = new StageLayout(1080,2400,2.625f,false,5,style);
+                boolean horizontal = layout.horizontalRail();
+                assertEquals(position != WorkspaceStyle.PhoneRailPosition.SIDE, horizontal);
+                float spacing = layout.railItem();
+                StageLayout.Bounds first = layout.target(1,0), second = layout.target(2,0);
+                assertEquals(spacing, horizontal ? second.left-first.left : second.top-first.top, .01f);
+                for (int direction : new int[]{-1,1}) {
+                    RailGesture g = new RailGesture(8);
+                    g.begin(0,0);
+                    g.armReorder(2);
+                    float[] fractions = {.49f, .51f, 5f};
+                    int[] expectedSlots = {2, 2+direction, direction < 0 ? 1 : 4};
+                    for (int i = 0; i < fractions.length; i++) {
+                        float distance = direction * spacing * fractions[i];
+                        g.move(horizontal ? distance : 1, horizontal ? 1 : distance, 10, false, horizontal);
+                        assertTrue(g.updateReorder(horizontal, spacing, 5, 0));
+                        assertEquals(expectedSlots[i], g.reorderTarget());
+                        assertEquals(0, g.previewSlot(0));
+                        assertEquals(5, g.previewSlot(5));
+                        assertEquals(2, g.previewSlot(2));
+                    }
+                }
+            }
+        }
+    }
+
+    @Test public void onlyLongPressAlongRailSortsAndDriftCannotTriggerMergeOrDismissal() {
+        RailGesture g = new RailGesture(8);
+        g.begin(100,100);
+        g.move(190,102,10,true,true);
+        assertFalse(g.updateReorder(true,100,5,0));
+        for (boolean bottom : new boolean[]{true,false}) {
+            for (int sign : new int[]{-1,1}) {
+                g.begin(100,100);
+                g.armReorder(1);
+                g.move(103,100+sign*90,10,false,true);
+                assertFalse(g.updateReorder(true,100,5,0));
+                assertEquals(bottom == (sign < 0), g.towardMainHorizontalRail(bottom));
+                assertEquals(bottom == (sign > 0), g.lockedOutwardHorizontalRail(bottom));
+            }
+            g.begin(100,100);
+            g.armReorder(1);
+            g.move(170,102,10,true,true);
+            g.move(178,400,20,true,true);
+            assertTrue(g.updateReorder(true,100,5,0));
+            assertEquals(2,g.reorderTarget());
+            assertFalse(g.towardMainHorizontalRail(bottom));
+            assertFalse(g.lockedOutwardHorizontalRail(bottom));
+        }
+    }
+
+    @Test public void edgeScrollMovesNeighboursAndCancelDiscardsPreview() {
+        RailGesture g = new RailGesture(8);
+        g.begin(100,100);
+        g.armReorder(2);
+        g.move(180,104,10,true,true);
+        assertTrue(g.updateReorder(true,100,7,210));
+        assertEquals(5,g.reorderTarget());
+        assertEquals(2,g.previewSlot(3));
+        assertEquals(4,g.previewSlot(5));
+        assertEquals(6,g.previewSlot(6));
+        g.move(20,102,20,true,true);
+        assertTrue(g.updateReorder(true,100,7,0));
+        assertEquals(1,g.reorderTarget());
+        assertEquals(2,g.previewSlot(1));
+        g.clearReorder();
+        for (int slot = 0; slot <= 7; slot++) assertEquals(slot,g.previewSlot(slot));
+        assertFalse(g.updateReorder(true,100,7,0));
+        assertEquals(0,g.reorderTarget());
     }
 }

@@ -6,7 +6,7 @@
 
 **为 Android 平板与手机打造的实时多应用工作台**
 
-把正在用的应用留在侧栏或顶部卡片栏，随时一眼看清实时画面；轻点即切主窗口，拖入主区即成分屏，常用组合一键唤醒。
+把正在用的应用留在侧边、顶部或底部卡片栏，随时一眼看清实时画面；轻点即切主窗口，拖入主区即成分屏，常用组合一键唤醒。
 
 <p>
   <a href="https://github.com/businiaoyo/paperfly-stage/releases/latest">
@@ -45,8 +45,8 @@
 
 | 特性 | 实际体验 |
 | --- | --- |
-| **实时卡片，无感换主** | 侧栏与顶部卡片均呈现应用真实画面；轻点即可平滑切为主应用，原应用退回卡片栏继续保留现场，不重启、不重载。 |
-| **平板 & 手机双形态** | 平板与横屏采用沉浸透视侧栏；手机竖屏自动切换为**顶部横排卡片栏**，主应用全宽 1:1 铺满，单手操作同样顺手。 |
+| **实时卡片，无感换主** | 各位置的卡片均呈现应用真实画面；轻点即可平滑切为主应用，原应用退回卡片栏继续保留现场，不重启、不重载。 |
+| **平板 & 手机双形态** | 平板与横屏采用沉浸透视侧栏；手机窄屏竖屏可选**底部、顶部或侧边卡片栏**，主应用全宽 1:1 铺满，单手操作同样顺手。 |
 | **灵活分屏 & 视口适配** | 拖拽侧卡直达分屏，支持自由移动缩放与 **12 种多任务布局**；锁竖屏应用在横屏自动以无黑边圆角竖窗居中，支持四档比例与三档字号。 |
 | **高刷跟手 & 跨应用归位** | Android 14+ 自有虚拟屏对齐物理主屏高刷（实测 144 / 240 Hz）；应用内跳转拉起工作台另一应用时自动归位并切为主卡。 |
 | **应用组合 & 分身独立运行** | 把常用多应用工作流存成组合，支持桌面快捷方式一键拉起；支持系统分身应用独立识别、同台运行与持久化保存。 |
@@ -71,7 +71,7 @@
   </tr>
 </table>
 
-Dock 可按需隐藏或自动收起，所有常用开关（「侧栏保持活跃」「工作台全屏」「多任务」「多指手势」）均全局持久化记忆。关闭「侧栏保持活跃」后，侧卡会暂停后台活动并保留最后一帧画面，再次点按瞬间恢复。
+窄屏顶部和底部卡片栏的左端竖排放置两个按钮，上方是菜单，下方是 Dock 开关。侧栏顶部也按这个顺序排列。虚线「＋」卡片紧跟最后一张应用卡片，随列表一起滚动，点按即可添加应用。Dock 可按需隐藏或自动收起，所有常用开关（「侧栏保持活跃」「工作台全屏」「多任务」「多指手势」）均全局持久化记忆。关闭「侧栏保持活跃」后，侧卡会暂停后台活动并保留最后一帧画面，再次点按瞬间恢复。
 
 <div align="center">
   <a href="docs/screens/hide-dock.webp"><img src="docs/screens/hide-dock.webp" alt="隐藏 Dock" width="90%" /></a><br />
@@ -82,32 +82,43 @@ Dock 可按需隐藏或自动收起，所有常用开关（「侧栏保持活跃
 
 ## 手机竖屏模式
 
-在手机竖屏等窄屏场景下，工作台默认自动启用**顶部横向卡片栏**，彻底告别左右挤压：
+新建工作台在窄屏竖屏（包括折叠手机外屏）默认使用**底部卡片栏**。在「外观与比例 → 窄屏竖屏卡片栏位置」可选择顶部、底部或侧边，升级时已有工作台和保存的组合保留原位置。使用侧栏时，可在同一面板的「侧栏位置」选择左侧或右侧。
 
-- **全宽 1:1 主视野**：主应用占满屏幕宽度，隐藏 Dock 后纵向直达底部，几乎零多余留白。
-- **直觉单手手势**：顶部卡片栏左右滑动切换、**轻点无感换主**、**向下拖入主区直接上下分屏**、**向上滑出移除卡片**；主卡顶缘正中提供紧凑的 `···` 菜单胶囊。
-- **自动随横竖屏切换**：手机旋转至横屏或使用平板时自动保持原有左右侧栏，也可在「外观与比例」中随时手动切换。
+- **全宽 1:1 主视野**：横排卡片栏为主应用留出整行宽度；底部卡片栏位于 Dock 上方，隐藏 Dock 后卡片栏也随之下移。
+- **直觉单手手势**：左右滑动浏览卡片，轻点切为主应用。底部卡片向上拖入主区分屏、向下滑出移除；顶部卡片的方向相反。
+- **长按排序**：长按卡片后，在顶部或底部卡片栏左右拖动，在侧栏上下拖动。拖至边缘可滚动浏览更多卡片，松手保存顺序。
+- **自动随横竖屏切换**：切换到横屏或宽屏内屏时自动使用侧栏，返回窄屏竖屏时恢复所选位置。
 
-<div align="center">
 <table>
   <tr>
-    <td align="center" width="50%">
-      <a href="docs/screens/phone-top-rail-full.webp"><img src="docs/screens/phone-top-rail-full.webp" alt="手机竖屏隐藏 Dock 满屏形态" width="300" /></a><br />
-      <sub><strong>隐藏 Dock · 纵向满屏</strong></sub>
-    </td>
-    <td align="center" width="50%">
-      <a href="docs/screens/phone-top-rail-dock.webp"><img src="docs/screens/phone-top-rail-dock.webp" alt="手机竖屏带 Dock 完整形态" width="300" /></a><br />
-      <sub><strong>带 Dock · 多卡实时预览</strong></sub>
-    </td>
+    <th>底部卡片栏</th>
+    <th>底部卡片栏 · 展开 Dock</th>
+    <th>顶部卡片栏</th>
+  </tr>
+  <tr>
+    <td><img src="docs/screens/narrow-rail-bottom.webp" alt="卡片栏位于主应用下方，菜单和 Dock 开关在左端" width="240" /></td>
+    <td><img src="docs/screens/narrow-rail-bottom-dock.webp" alt="展开 Dock 后，底部卡片栏移到 Dock 上方" width="240" /></td>
+    <td><img src="docs/screens/narrow-rail-top.webp" alt="主应用上方的横排卡片栏" width="240" /></td>
   </tr>
 </table>
-</div>
+
+<details>
+<summary>查看左右侧栏、位置设置与 Dock 细节</summary>
+
+<img src="docs/screens/narrow-rail-side.webp" alt="左侧卡片栏与主窗口" width="240" />
+<img src="docs/screens/narrow-rail-side-right.webp" alt="右侧卡片栏与主窗口" width="240" />
+
+<img src="docs/screens/narrow-rail-position.webp" alt="外观与比例中的卡片栏位置、侧栏左右位置与卡片样式" width="360" />
+
+<img src="docs/screens/narrow-rail-detail.webp" alt="底部卡片预览、添加卡片入口和展开的 Dock" width="560" />
+
+</details>
 
 ---
 
 ## 在主区同时用几个应用
 
-- **拖拽即分屏**：把侧卡或顶部卡片直接拖进主区即可合成分屏，拖动中间分隔条实时重分配宽度；切换其他应用时，整组分屏会一起退回卡片栏。
+- **拖拽即分屏**：把卡片从卡片栏直接拖进主区即可合成分屏，拖动中间分隔条实时重分配宽度；切换其他应用时，整组分屏会一起退回卡片栏。
 - **自由窗口**：切换到自由布局后，可像桌面系统一样分别移动、缩放与层叠多个应用窗口。
 - **锁竖屏应用无黑边适配**：横屏下自动以 `9:16` / `3:4` 圆角竖窗居中呈现；长按 Dock 应用图标可随时调节四档窗口比例与三档内容大小。
 - **跨应用跳转自动归位**：在一个应用里点击链接拉起工作台中的另一张卡片时，目标任务会自动归位并切为主窗口，原应用优雅退回侧栏。
@@ -227,6 +238,6 @@ python3 scripts/check-architecture.py
 | 核心入口 | 职责说明 |
 | --- | --- |
 | [`model`](app/src/main/java/cn/paperfly/workbench/model) · [`data`](app/src/main/java/cn/paperfly/workbench/data) | 纯 Java 配置模型、稳定身份、草稿与保存组合的持久化及 schema 迁移 |
-| [`StageLayout.java`](app/src/main/java/cn/paperfly/workbench/StageLayout.java) · [`CardSession.java`](app/src/main/java/cn/paperfly/workbench/CardSession.java) | 工作台几何规则（侧栏 / 手机顶部栏 / 分屏）、卡片归属、焦点与合并拆分 |
+| [`StageLayout.java`](app/src/main/java/cn/paperfly/workbench/StageLayout.java) · [`CardSession.java`](app/src/main/java/cn/paperfly/workbench/CardSession.java) | 工作台几何规则（侧栏 / 手机顶部与底部卡片栏 / 分屏）、卡片归属、焦点与合并拆分 |
 | [`WorkbenchService.java`](app/src/main/java/cn/paperfly/workbench/WorkbenchService.java) | 自有虚拟显示器生命周期管理、任务归属校验与有序输入投递 |
 | [`third_party/libadb-android-bc`](third_party/libadb-android-bc/UPSTREAM.md) | 本机无线 ADB 配对、连接与协议单测（含上游版本与许可说明） |
