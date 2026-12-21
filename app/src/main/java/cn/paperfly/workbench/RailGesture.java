@@ -14,11 +14,20 @@ final class RailGesture {
     private int outwardY = -1;
     private float startX, startY, lockDx, lockDy;
     private int sampleCount, sampleHead, lockedDirection;
-    private boolean hasTimestamps;
+    private boolean hasTimestamps, split;
     float dx, dy;
     int axis;
 
     RailGesture(float slop) { this.slop = slop; }
+
+    // Only a host DOWN starts a new stream. A split child DOWN belongs to the old one.
+    void hostDown() { split = false; }
+    boolean ignoresSideTouch() { return split; }
+    boolean splitPointers() {
+        if (split) return false;
+        split = true;
+        return true;
+    }
 
     void begin(float x, float y) { beginInternal(x, y, -1L, false); }
 

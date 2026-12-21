@@ -241,7 +241,6 @@ public final class StageActivity extends Activity {
     private float railOffset,gestureOffset,gestureWidth,gestureHeight,gestureWindowLeft,gestureWindowRight,gestureWindowEdgeY;
     private final RailScrollMotion railScroll=new RailScrollMotion();
     private Choreographer.FrameCallback railFlight;
-    private boolean multipleRailPointers;
     private final float[] railSample=new float[4];
     private boolean animating,frameMoving;
     private long lastFrameNanos;
@@ -2658,7 +2657,7 @@ public final class StageActivity extends Activity {
         if(ending||resizing||railHidden())return false;
         boolean horizontalRailMode=horizontalRail();
         int action=event.getActionMasked();
-        if(!horizontalRailMode&&multipleRailPointers&&(!trackingRail||action==MotionEvent.ACTION_DOWN))return true;
+        if(!horizontalRailMode&&railGesture.ignoresSideTouch())return true;
         if(action==MotionEvent.ACTION_DOWN){
             if(window!=null&&(window.closing||slots.primaryCard(window.id)))return false;
             if(window!=null&&(event.getButtonState()&MotionEvent.BUTTON_SECONDARY)!=0){
@@ -2756,7 +2755,11 @@ public final class StageActivity extends Activity {
                     applyFrame();
                 }
             }
-        }else if(action==MotionEvent.ACTION_UP||action==MotionEvent.ACTION_CANCEL){
+        }else return finishRailTouch(event,action,horizontalRailMode,releaseVelocity);
+        return true;
+    }
+    private boolean finishRailTouch(MotionEvent event,int action,boolean horizontalRailMode,float releaseVelocity){
+        if(action==MotionEvent.ACTION_UP||action==MotionEvent.ACTION_CANCEL){
             main.removeCallbacks(armRailDrag);
             boolean alreadyConfirmed=railDismissReady;
             railDismissReady=false;
@@ -2802,7 +2805,7 @@ public final class StageActivity extends Activity {
                 // A touch that stopped motion is not a click, even without another MOVE.
                 // A card already committed to dismissal still needs its exit spring and removal.
                 for(AppWindow w:windows)if(w.closing){cancelRailScroll();startAnimation();return true;}
-                if(action==MotionEvent.ACTION_UP&&!multipleRailPointers)releaseRailScroll(releaseVelocity);
+                if(action==MotionEvent.ACTION_UP)releaseRailScroll(releaseVelocity);
                 else{cancelRailScroll();saveState();}
                 adaptFullscreenPrimary();return true;
             }
@@ -3013,11 +3016,12 @@ public final class StageActivity extends Activity {
         }
         // A second pointer can target another view and bypass the divider's own event stream.
         if(action==MotionEvent.ACTION_POINTER_DOWN&&splitDivider!=null&&splitDivider.dragging())splitDivider.cancel();
-        if(action==MotionEvent.ACTION_DOWN){touchForwardedDown=false;multipleRailPointers=false;}
-        if(action==MotionEvent.ACTION_POINTER_DOWN){
-            // A split pointer can arrive as a local DOWN on a different card or pane.
-            multipleRailPointers=true;
-            interruptRailScroll();
+        if(action==MotionEvent.ACTION_DOWN){touchForwardedDown=false;railGesture.hostDown();}
+        if(action==MotionEvent.ACTION_POINTER_DOWN&&railGesture.splitPointers()){
+            // Cancel the original rail owner before ViewGroup splits the stream. Keep dispatching
+            // the real event to the primary, and let the normal CANCEL path resume any card exit.
+            if(trackingRail&&!horizontalRail())finishRailTouch(event,MotionEvent.ACTION_CANCEL,false,0);
+            else cancelRailScroll();
         }
         boolean shouldSyncRefreshRate=false;
         if(action==MotionEvent.ACTION_DOWN||action==MotionEvent.ACTION_MOVE||action==MotionEvent.ACTION_UP||action==MotionEvent.ACTION_CANCEL){
