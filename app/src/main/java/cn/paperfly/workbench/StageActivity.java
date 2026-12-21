@@ -233,6 +233,9 @@ public final class StageActivity extends Activity {
     private boolean powerSampling,powerOverlayEnabled;
     private PowerOverlayView powerOverlay;
     private RailGesture railGesture;
+    private final RailScrollFrame railScrollFrame=new RailScrollFrame(
+            frame->scene.postOnAnimation(frame),frame->scene.removeCallbacks(frame),
+            offset->{railOffset=offset;arrange(false);});
     private TopRailHandle topRailHandle;
     private int menuCutoutTop;
     private AppWindow touchedSide;
@@ -2041,6 +2044,9 @@ public final class StageActivity extends Activity {
         return true;
     }
     private void arrange(boolean animate){
+        float nextOffset=railScrollFrame.takeOr(railOffset);
+        float scrollDelta=nextOffset-railOffset;
+        railOffset=nextOffset;
         if(scene==null||scene.getWidth()==0)return;
         boolean parallel=parallelMode();
         if(parallel){
@@ -2054,7 +2060,12 @@ public final class StageActivity extends Activity {
             if(w.width.value==0){w.x.snap(to.left);w.y.snap(to.top+dp(12));w.width.snap(to.width()*.96f);w.height.snap(to.height()*.96f);}
             boolean flatGroup=card.effectiveFreeform();
             float tilt=parallelMode()||slots.primaryCard(w.id)||flatGroup?0:sideTilt();
-            if(animate&&!(parallelMode()&&w.parallelHidden)){w.x.target(to.left);w.y.target(to.top);w.width.target(to.width());w.height.target(to.height());w.tilt.target(tilt);}
+            // Snap pure finger travel even if an animated layout consumes this frame.
+            // Keep animating swaps and reorders that actually change the card's slot.
+            boolean scrolled=scrollDelta!=0&&!parallel&&!slots.primaryCard(w.id)
+                    &&Math.abs(w.y.value-scrollDelta-to.top)<1&&w.x.value==to.left&&w.tilt.value==tilt
+                    &&Math.abs(w.width.value-to.width())<1&&Math.abs(w.height.value-to.height())<1;
+            if(animate&&!scrolled&&!(parallelMode()&&w.parallelHidden)){w.x.target(to.left);w.y.target(to.top);w.width.target(to.width());w.height.target(to.height());w.tilt.target(tilt);}
             else{w.x.snap(to.left);w.y.snap(to.top);w.width.snap(to.width());w.height.snap(to.height());w.tilt.snap(tilt);}
             if(animate)moving|=w.x.moving()||w.y.moving()||w.width.moving()||w.height.moving()
                     ||w.tilt.moving()||w.sweep.moving()||w.sweepY.moving();
@@ -2083,7 +2094,9 @@ public final class StageActivity extends Activity {
         animating=true;syncHostRefreshRate(false);Choreographer.getInstance().postFrameCallback(animation);
     }
     private void animateFrame(long time){
-        if(!animating||ending)return;animating=false;
+        // A previously posted spring may run first. The drag supersedes it, as in arrange(false).
+        if(!animating||ending||railScrollFrame.flush())return;
+        animating=false;
         // A commit that stalls the first frame must not advance the spring by the whole stall:
         // the first frame after startAnimation only presents the current pose.
         double dt=lastFrameNanos==0?0:(time-lastFrameNanos)/1e9;lastFrameNanos=time;boolean moving=false;animationFrames++;
@@ -2670,8 +2683,11 @@ public final class StageActivity extends Activity {
                     applyFrame();
                 }
             }else{
-                if(railGesture.axis==RailGesture.VERTICAL){railOffset=gestureOffset-railGesture.dragDy();arrange(false);}
-                else if(railGesture.axis==RailGesture.HORIZONTAL&&touchedSide!=null){
+                if(railGesture.axis==RailGesture.VERTICAL){
+                    float next=layout().clampOffset(gestureOffset-railGesture.dragDy());
+                    if(next==railOffset&&!animating)railScrollFrame.cancel();
+                    else railScrollFrame.move(next);
+                }else if(railGesture.axis==RailGesture.HORIZONTAL&&touchedSide!=null){
                     float drag=railGesture.dragDx();
                     float display=railGesture.lockedOutward(style.railRight)&&((style.railRight&&drag<0f)||(!style.railRight&&drag>0f))?drag*.2f:drag;
                     for(AppWindow member:cardMembers(touchedSide))member.sweep.snap(display);
@@ -2680,6 +2696,8 @@ public final class StageActivity extends Activity {
                 }
             }
         }else if(action==MotionEvent.ACTION_UP||action==MotionEvent.ACTION_CANCEL){
+            // Include child-only CANCELs. Never replace the last MOVE with lift coordinates.
+            railScrollFrame.flush();
             main.removeCallbacks(armRailDrag);
             boolean alreadyConfirmed=railDismissReady;
             railDismissReady=false;
@@ -2907,7 +2925,7 @@ public final class StageActivity extends Activity {
     @Override public void onWindowFocusChanged(boolean hasFocus){
         super.onWindowFocusChanged(hasFocus);
         focusGate.hostFocusChanged(hasFocus,SystemClock.uptimeMillis());
-        if(!hasFocus)keyboard.discardPending();
+        if(!hasFocus){railScrollFrame.flush();keyboard.discardPending();}
         if(switchingDefinition)return;
         if(StageReclaimPolicy.shouldResumeOnWindowFocus(
                 hasFocus,ending,stopped,paused,service!=null,stageSurfacesParked,stageSurfaceResumePending)){
@@ -2925,6 +2943,8 @@ public final class StageActivity extends Activity {
                 event.getEventTime(),action==MotionEvent.ACTION_DOWN&&hasRemainingStylusPointer(event,action))){
             return true;
         }
+        // Settle the previous rail position before hit testing a new pointer.
+        if(action==MotionEvent.ACTION_DOWN||action==MotionEvent.ACTION_POINTER_DOWN)railScrollFrame.flush();
         // A second pointer can target another view and bypass the divider's own event stream.
         if(action==MotionEvent.ACTION_POINTER_DOWN&&splitDivider!=null&&splitDivider.dragging())splitDivider.cancel();
         if(action==MotionEvent.ACTION_DOWN)touchForwardedDown=false;
@@ -2953,6 +2973,8 @@ public final class StageActivity extends Activity {
         boolean handled=parallelEdgeGesture.dispatch(event,
                 parallelEdgeAvailable()&&!stylusGuard.active(event.getEventTime()),
                 dispatchStageTouchRef);
+        // Split touch can deliver a local MOVE to the old target during a pointer transition.
+        if(event.getPointerCount()>1)railScrollFrame.flush();
         // Boost host refresh rate after forwarding ACTION_DOWN so synchronous window.setAttributes
         // relayout IPC never sits ahead of the first touch event into the virtual display.
         if(shouldSyncRefreshRate)syncHostRefreshRate(false);
@@ -3188,6 +3210,7 @@ public final class StageActivity extends Activity {
         updatePresentation(scheduleLayout);
     }
     private void cancelPresentationTouches(){
+        railOffset=railScrollFrame.takeOr(railOffset);
         if(splitDivider!=null)splitDivider.cancel();
         focusGate.invalidate();
         dismissDockInteraction();
@@ -3884,6 +3907,7 @@ public final class StageActivity extends Activity {
     }
     private void release(){release(null);}
     private void release(Runnable afterClose){
+        railScrollFrame.cancel();
         syncKeepScreenOn();
         dismissDockInteraction();
         unregisterScreenOffUnlockReceiver();
@@ -4152,7 +4176,9 @@ public final class StageActivity extends Activity {
             snapshotStageTasks();
         }
     }
-    @Override protected void onPause(){activeImeGeneration++;unregisterDefaultImeObserver();if(rotationController!=null)rotationController.onPause();focusGate.invalidate();if(splitDivider!=null)splitDivider.cancel();cancelParallelResize();clearSplitResizeMaskImmediate();keyboard.release(service,session);paused=true;refreshRatePolicy.reset();syncHostRefreshRate(false);syncKeepScreenOn();syncTouchLayer();main.removeCallbacks(portraitTick);main.removeCallbacks(powerTick);portraitHint.hide();secureWindowBanner.hide();imeCompatBanner.hide();dismissDockInteraction();parallelEdgeGesture.cancel();parallelEdgeGesture.updateExclusion(false);setParallelControlsVisible(false);updateDockHold();super.onPause();}
+    @Override protected void onPause(){
+        railScrollFrame.flush();
+        activeImeGeneration++;unregisterDefaultImeObserver();if(rotationController!=null)rotationController.onPause();focusGate.invalidate();if(splitDivider!=null)splitDivider.cancel();cancelParallelResize();clearSplitResizeMaskImmediate();keyboard.release(service,session);paused=true;refreshRatePolicy.reset();syncHostRefreshRate(false);syncKeepScreenOn();syncTouchLayer();main.removeCallbacks(portraitTick);main.removeCallbacks(powerTick);portraitHint.hide();secureWindowBanner.hide();imeCompatBanner.hide();dismissDockInteraction();parallelEdgeGesture.cancel();parallelEdgeGesture.updateExclusion(false);setParallelControlsVisible(false);updateDockHold();super.onPause();}
     private void handlePendingAppLockResume(String unlockedId){
         if(ending||paused||stopped||switchingDefinition||pendingAppLockWindowId==null)return;
         String pendingId=pendingAppLockWindowId;
@@ -4518,6 +4544,7 @@ public final class StageActivity extends Activity {
     }
     @Override protected void onDestroy(){clearSplitResizeMaskImmediate();releaseAllDisplayMirrors();main.removeCallbacks(relaxRefreshRate);main.removeCallbacks(flushPendingImeCompat);unregisterDefaultImeObserver();unregisterScreenOffUnlockReceiver();if(rotationController!=null)rotationController.onDestroy();if(touchLayer!=null)touchLayer.close();if(imeLayer!=null)imeLayer.close();if(backGesture!=null)backGesture.close();if(active.get()==this)active.clear();BridgeState.remove(bridgeListener);if(!ending)release();ending=true;worker.shutdown();sampler.shutdown();icons.shutdownNow();background.close();dockRecents.close();dockVisibility.close();if(dockCatalog!=null)dockCatalog.close();if(packageEvents!=null)packageEvents.close();super.onDestroy();}
     @Override public void onConfigurationChanged(Configuration config){
+        railScrollFrame.flush();
         deactivateAllDisplayMirrors();
         liveReflow=false;dismissDockInteraction();
         for(AppWindow w:windows)w.cancelTouch();
@@ -5828,6 +5855,7 @@ public final class StageActivity extends Activity {
     }
     private void applyDefinition(WorkspaceDefinition definition){
         if(ending||switchingDefinition)return;
+        railScrollFrame.cancel();
         switchingDefinition=true;
         clearSplitResizeMaskImmediate();
         syncKeepScreenOn();
@@ -5911,6 +5939,7 @@ public final class StageActivity extends Activity {
                 ||!slots.primaryCard(w.id)||!slots.detach(w.id))return;
         splitPreview=null;splitCommitting=false;
         clearSplitResizeMaskImmediate();
+        railScrollFrame.cancel();
         railOffset=0; // detach inserts after the primary, even when the rail was scrolled.
         groupChanged();
     }
