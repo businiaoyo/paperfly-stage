@@ -43,7 +43,7 @@ ROOT_CLASSES = {
     'update': {'SoftwareUpdateActivity'},
     'stage': set('''
         EdgeBackGesture GestureWindowCallback HostTouchLayer InputFocusGate LiveDisplayMirror LiveMirrorPolicy MultitouchGesture
-        PhysicalHandoffPreview PowerOverlayView RailActivityPolicy RailLazyLoadPolicy ScreenOnPolicy StageActivity
+        PhysicalHandoffPreview PowerOverlayView RailActivityPolicy RailLazyLoadPolicy RailScrollFrame ScreenOnPolicy StageActivity
         StageBackGesture StageKeyboard StageReclaimPolicy StageReenterPolicy StageRefreshRatePolicy
         StageRotationController StageTouchGestures WindowLoadQueue
     '''.split()),
