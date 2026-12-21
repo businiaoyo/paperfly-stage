@@ -130,6 +130,20 @@ final class RailGesture {
 
     float velocityY() { return axisVelocity(sampleY); }
 
+    // Read before recording UP: lift coordinates can jitter away from the last drag sample.
+    float releaseVelocityY(long timeMs, float upY) {
+        if (axis != VERTICAL || sampleCount == 0) return 0;
+        int last = (sampleHead - 1 + VELOCITY_SAMPLES) % VELOCITY_SAMPLES;
+        long age = timeMs - sampleTime[last];
+        if (age < 0 || age > VELOCITY_WINDOW_MS) return 0;
+        float velocity = velocityY();
+        if (age <= VELOCITY_STALE_MS) return velocity;
+        // Sparse delivery: only corroborated same-direction travel can keep a stale flick alive.
+        float tail = upY - sampleY[last];
+        if (Math.abs(tail) <= slop || tail * velocity <= 0) return 0;
+        return Math.copySign(Math.min(Math.abs(velocity), Math.abs(tail) * 1000 / age), velocity);
+    }
+
     private float axisVelocity(float[] values) {
         if (!hasTimestamps || sampleCount < 2) return 0f;
         int latestIdx = (sampleHead - 1 + VELOCITY_SAMPLES) % VELOCITY_SAMPLES;
