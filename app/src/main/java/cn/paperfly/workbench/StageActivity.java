@@ -2192,7 +2192,14 @@ public final class StageActivity extends Activity {
         if(parallelSelection!=null&&parallelMode())return finishLoadedSelection(parallelSelection.window(),awakened);
         return pendingSelection!=-1&&finishLoadedSelection(byId(pendingSelection),awakened);
     }
+    private CardSession.Exchange railExchange;
     private void selectTappedWindow(AppWindow w,Runnable after){
+        if(ending||w.removed||w.closing)return;
+        if(!parallelMode())pendingSelection=-1;
+        railExchange=after==null&&!parallelMode()?slots.planExchange(w.id):null;
+        if(railExchange!=null&&railExchange.error!=null){
+            notice(railExchange.error);railExchange=null;return;
+        }
         select(w,after);
         // Unopened cards have no active displays to resume. Defer to the normal path if the
         // selection was blocked, a surface is missing or a previous launch is still in flight.
@@ -2212,7 +2219,11 @@ public final class StageActivity extends Activity {
         }
         if(parallelMode()){requestParallelSelection(w,focusedParallelCardId());return;}
         if(w.ready&&railPresentationBlocked()){pendingSelection=w.id;return;}
-        resumeRailCard(w,()->{if(!parallelMode())selectNow(w,after);},null,w,true);
+        if(railExchange!=null&&railExchange.incoming!=w.id)railExchange=null;
+        CardSession.Exchange expected=railExchange;
+        resumeRailCard(w,()->{
+            if(!parallelMode()&&expected==railExchange)selectNow(w,after);
+        },null,w,true);
     }
     private void selectNow(AppWindow w,Runnable after){
         if(ending||w.removed||w.closing)return;
@@ -2229,6 +2240,17 @@ public final class StageActivity extends Activity {
         }
         pendingSelection=-1;
         for(AppWindow other:windows)other.cancelTouch();
+        CardSession.Exchange plan=railExchange;
+        railExchange=null;
+        if(plan!=null){
+            AppWindow out=byId(plan.outgoing);
+            if(plan.incoming!=w.id||out==null||out.removed||out.closing||!slots.exchange(plan)){
+                notice("分屏已变化，请重新点击侧卡");syncRailActivity();return;
+            }
+            groupChanged();updateTitle();
+            activityProbe.markActive(SystemClock.uptimeMillis());
+            return;
+        }
         AppWindow previous=primary();
         boolean wasPrimary=slots.primaryCard(w.id),selected=slots.select(w.id);
         if(selected){
@@ -6716,7 +6738,7 @@ public final class StageActivity extends Activity {
             saveMenuPreferences();
             parallelLayoutChanged=true;
             if(splitDivider!=null)splitDivider.cancel();
-            splitCommitting=false;splitPreview=null;pendingSelection=-1;
+            splitCommitting=false;splitPreview=null;pendingSelection=-1;railExchange=null;
             clearSplitResizeMaskImmediate();
             onParallelModeChanged();
             liveReflow=true;
@@ -6840,6 +6862,7 @@ public final class StageActivity extends Activity {
                 presentation.clearPrimaryCanvasRequest();
                 parallelTiles.clear();
                 for(AppWindow w:windows){railActivity.forget(w.display);w.activityPaused=false;w.clearRailFrame();w.cancelTouch();w.removed=true;scene.removeView(w);scene.removeView(w.badge);scene.removeView(w.chrome);}windows.clear();canvasBudget.clear();
+                railExchange=null;
                 draft=new WorkspaceDraft(definition);slots.bind(draft);pendingJointParallelCommit=false;lastQueuedDraft=definition;persistence.saveCurrent(definition,this::saveFailed);style=definition.style;background.apply(this,backdropHost,style);
                 initial=draft.targets();started=false;layoutDirty=true;relayout();connect();
                 switchingDefinition=false;
@@ -6851,7 +6874,7 @@ public final class StageActivity extends Activity {
         AppWindow current=primary();if(current==null){pickApp();return;}
         WorkspaceCard card=slots.card(current.id);List<SplitCardPanel.Item> choices=new ArrayList<>();
         for(AppWindow w:windows)if(!slots.primaryCard(w.id)&&slots.representative(w.id)==w.id)choices.add(new SplitCardPanel.Item(w.id,cardName(w)));
-        showWorkbenchDialog(SplitCardPanel.create(this,card,cardName(current),choices,
+        WorkbenchDialog dialog=SplitCardPanel.create(this,card,cardName(current),choices,
                 ()->{slots.splitPrimary();groupChanged();},id->{AppWindow w=byId(id);if(w!=null)resumeRailCard(w,()->{slots.mergeIntoPrimary(id);groupChanged();},null);},
                 (ratio,axis)->{
                     if(!card.effectiveFreeform()&&card.axis==axis&&!card.weights.equals(ratio)){
@@ -6859,7 +6882,12 @@ public final class StageActivity extends Activity {
                     }else{
                         slots.splitOptions(ratio,axis);groupChanged();
                     }
-                }));
+                });
+        if(!parallelMode())SplitCardPanel.addSwitches(dialog,card,slots,id->{
+            for(AppWindow member:windows)if(member.windowId.equals(id))return member.name;
+            return "窗口不可用";
+        });
+        showWorkbenchDialog(dialog);
     }
     private void applySplitRatio(List<Float> weights,int axis){
         slots.splitOptions(weights,axis);
