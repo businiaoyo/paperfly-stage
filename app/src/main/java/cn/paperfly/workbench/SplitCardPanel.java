@@ -10,6 +10,44 @@ import java.util.function.IntConsumer;
 
 /** Group editing presentation; CardSession remains the only source of live group ownership. */
 final class SplitCardPanel {
+    static void addSwitches(WorkbenchDialog dialog,WorkspaceCard card,CardSession session,
+                            java.util.function.Function<String,String> name){
+        if(card.apps.size()<2||card.effectiveFreeform())return;
+        Context c=dialog.getContext();
+        LinearLayout section=new LinearLayout(c);
+        section.setOrientation(LinearLayout.VERTICAL);
+        dialog.body.addView(section,0);
+        WorkbenchUi.section(section,"点击侧卡时换窗");
+        section.addView(WorkbenchUi.text(c,"固定窗口会保留。未指定时优先换掉有焦点的未固定窗口。全部取消后恢复整组切换。仅本次会话有效。",13,WorkbenchUi.MUTED));
+        LinearLayout controls=new LinearLayout(c);
+        controls.setOrientation(LinearLayout.VERTICAL);
+        section.addView(controls);
+        Runnable refresh=new Runnable(){
+            public void run(){
+                controls.removeAllViews();
+                for(int i=0;i<card.apps.size();i++){
+                    int index=i;
+                    String id=card.apps.get(i).id;
+                    boolean held=session.held(card,id),target=session.target(card)==i;
+                    WorkbenchUi.space(controls,8);
+                    String title=(i+1)+" · "+name.apply(id);
+                    controls.addView(WorkbenchUi.text(c,title,14,WorkbenchUi.INK));
+                    LinearLayout row=new LinearLayout(c);
+                    Button pin=WorkbenchUi.button(c,held?"取消固定":"固定窗口",held);
+                    Button mark=WorkbenchUi.button(c,target?"取消指定":"指定换窗位",target);
+                    pin.setOnClickListener(v->{session.toggleRule(card,index,true);run();});
+                    mark.setOnClickListener(v->{session.toggleRule(card,index,false);run();});
+                    row.addView(pin,new LinearLayout.LayoutParams(0,-2,1));
+                    row.addView(new android.view.View(c),WorkbenchUi.dp(c,8),1);
+                    row.addView(mark,new LinearLayout.LayoutParams(0,-2,1));
+                    controls.addView(row);
+                    if(held&&target)controls.addView(WorkbenchUi.text(c,"此位置已固定，换窗已暂停",13,WorkbenchUi.ACCENT));
+                }
+            }
+        };
+        refresh.run();
+    }
+
     static final class Item {final int id;final String name;Item(int id,String name){this.id=id;this.name=name;}}
     static WorkbenchDialog create(Activity activity,WorkspaceCard card,String name,List<Item> choices,Runnable split,IntConsumer merge,BiConsumer<List<Float>,Integer> apply){
         WorkbenchDialog dialog=new WorkbenchDialog(activity,"分屏卡片",name+" · "+card.apps.size()+" 个应用",480);Context c=dialog.getContext();LinearLayout box=dialog.body;

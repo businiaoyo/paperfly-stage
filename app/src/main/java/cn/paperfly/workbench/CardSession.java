@@ -29,6 +29,7 @@ final class CardSession {
         }
         cached=value;activeCache.clear();primaryId=-1;
         if(value==null)return;
+        pruneRules(value);
         for(WorkspaceCard card:value.cards){
             WindowSlot first=null;
             for(AppTarget app:card.apps){
@@ -46,7 +47,7 @@ final class CardSession {
         // Missing focus falls back in binding order. The rail representative uses card order.
         else for(WindowSlot window:windowSlots.values())if(window.slot==0){primaryId=window.id;break;}
     }
-    void bind(WorkspaceDraft draft){this.draft=draft;bindings.clear();revision++;}
+    void bind(WorkspaceDraft draft){this.draft=draft;rules.clear();bindings.clear();revision++;}
     void add(int id,String component){bindings.put(id,component.contains("/")?new AppTarget(component).id:component);revision++;}
     void add(int id,AppTarget target){bindings.put(id,target.id);revision++;}
     WorkspaceCard card(int id){int slot=slotOf(id);return slot<0?null:activeCache.get(slot);}
@@ -65,6 +66,100 @@ final class CardSession {
         return window==null||window.slot<0?-1:window.representative;
     }
     int primary(){ensure();return primaryId;}
+    // Holds follow window IDs. The target stays at its pane index across exchanges.
+    private static final class Rules {
+        final Set<String> held=new HashSet<>();
+        int target=-1,count;
+        Rules(WorkspaceCard card){count=card.apps.size();}
+        boolean empty(){return held.isEmpty()&&target<0;}
+    }
+    private final Map<String,Rules> rules=new HashMap<>();
+    private void pruneRules(WorkspaceDefinition value){
+        if(rules.isEmpty())return;
+        rules.entrySet().removeIf(entry->{
+            Rules rule=entry.getValue();
+            for(WorkspaceCard card:value.cards){
+                if(!card.id.equals(entry.getKey()))continue;
+                rule.held.retainAll(card.paneWeights.keySet());
+                if(card.apps.size()!=rule.count)rule.target=-1;
+                rule.count=card.apps.size();
+                return rule.count<2||rule.empty();
+            }
+            return true;
+        });
+    }
+    boolean held(WorkspaceCard card,String member){
+        Rules rule=rules.get(card.id);
+        return rule!=null&&rule.held.contains(member);
+    }
+    int target(WorkspaceCard card){
+        Rules rule=rules.get(card.id);
+        return rule==null?-1:rule.target;
+    }
+    void toggleRule(WorkspaceCard group,int index,boolean hold){
+        if(group!=card(primary())||group.apps.size()<2||index<0||index>=group.apps.size())return;
+        Rules rule=rules.computeIfAbsent(group.id,k->new Rules(group));
+        String member=group.apps.get(index).id;
+        if(hold){
+            if(!rule.held.remove(member))rule.held.add(member);
+        }else rule.target=rule.target==index?-1:index;
+        if(rule.empty())rules.remove(group.id);
+    }
+
+    static final class Exchange {
+        final WorkspaceCard main,side;
+        final int incoming,outgoing;
+        final String error;
+        Exchange(WorkspaceCard main,WorkspaceCard side,int incoming,int outgoing,String error){
+            this.main=main;this.side=side;this.incoming=incoming;this.outgoing=outgoing;this.error=error;
+        }
+    }
+    /** null keeps the original whole-card selection path. Never fall back on a blocked tap. */
+    Exchange planExchange(int incoming){
+        WorkspaceCard main=card(primary()),side=card(incoming);
+        if(main==null||side==null||side==main||main.effectiveFreeform())return null;
+        Rules rule=rules.get(main.id);
+        if(rule==null)return null;
+        String destination=null,error=null;
+        if(held(side,bindings.get(incoming)))error="侧卡中的窗口已固定，请先取消固定";
+        else if(rule.target>=0){
+            destination=main.apps.get(rule.target).id;
+            if(rule.held.contains(destination))error="换窗位已固定，请取消固定或重新指定";
+        }else{
+            for(AppTarget member:main.apps){
+                if(rule.held.contains(member.id)||!windowSlots.containsKey(member.id))continue;
+                if(destination==null||main.focusedWindowId.equals(member.id))destination=member.id;
+            }
+            if(destination==null)error="没有可替换的窗口，请先取消固定";
+        }
+        WindowSlot out=windowSlots.get(destination);
+        if(error==null&&out==null)error="指定窗口不可用，请重新指定换窗位";
+        return new Exchange(main,side,incoming,out==null?-1:out.id,error);
+    }
+    boolean exchange(Exchange plan){
+        // Revalidate after a delayed launch or resume.
+        Exchange now=planExchange(plan.incoming);
+        if(plan.error!=null||now==null||now.error!=null||plan.main!=now.main||plan.side!=now.side
+                ||plan.outgoing!=now.outgoing)return false;
+        WorkspaceDefinition current=draft.snapshot();
+        List<WorkspaceCard> cards=new ArrayList<>(current.cards);
+        WorkspaceCard main=plan.main,side=plan.side;
+        AppTarget in=member(side,bindings.get(plan.incoming)),out=member(main,bindings.get(plan.outgoing));
+        cards.set(cards.indexOf(main),substitute(main,out,in,true));
+        cards.set(cards.indexOf(side),substitute(side,in,out,false));
+        draft.replace(current.withCards(cards));
+        return true;
+    }
+    private static AppTarget member(WorkspaceCard card,String id){
+        return card.apps.stream().filter(a->a.id.equals(id)).findFirst().get();
+    }
+    private static WorkspaceCard substitute(WorkspaceCard card,AppTarget out,AppTarget in,boolean focus){
+        List<AppTarget> members=new ArrayList<>(card.apps);
+        members.set(members.indexOf(out),in);
+        String selected=focus||out.id.equals(card.focusedWindowId)?in.id:card.focusedWindowId;
+        return card.withApps(members,selected,SplitWeights.ordered(members,card.weights))
+                .withPlacement(in.id,card.placements.get(out.id));
+    }
     boolean select(int id){
         WorkspaceCard card=card(id);if(card==null)return false;
         WorkspaceDefinition current=draft.snapshot();
