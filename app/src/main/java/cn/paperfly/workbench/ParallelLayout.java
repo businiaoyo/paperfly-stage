@@ -83,6 +83,18 @@ final class ParallelLayout {
 
     ParallelLayout(int width, int height, float density, int tileCount, float[] fractions,
             int pairAxis, Preset explicitPreset) {
+        this(width, height, density, tileCount, fractions, pairAxis, explicitPreset, false);
+    }
+
+    static ParallelLayout forCard(WorkspaceCard card, StageLayout.Bounds area, float density) {
+        int count = card.apps.size();
+        Preset preset = Preset.byName(card.grid.presetFor(count), count);
+        return new ParallelLayout(Math.max(1, Math.round(area.width())), Math.max(1, Math.round(area.height())),
+                density, count, card.grid.fractionsFor(preset.name()), PAIR_AUTO, preset, true);
+    }
+
+    private ParallelLayout(int width, int height, float density, int tileCount, float[] fractions,
+                           int pairAxis, Preset explicitPreset, boolean inCard) {
         if (width < 0 || height < 0 || !Float.isFinite(density) || density <= 0
                 || tileCount < 0 || tileCount > 4 || pairAxis < PAIR_AUTO || pairAxis > PAIR_STACKED) {
             throw new IllegalArgumentException("Invalid parallel scene dimensions");
@@ -91,7 +103,7 @@ final class ParallelLayout {
         this.height = height;
         touchPadding = Math.round(GUTTER_TOUCH_PADDING_DP * density);
         boolean portrait = height > width;
-        int margin = Math.round(MARGIN_DP * density);
+        int margin = inCard ? 0 : Math.round(MARGIN_DP * density);
         int gutter = Math.round(GUTTER_DP * density);
         left = Math.min(margin, Math.max(0, width - 2) / 2f);
         float right = width - left;
@@ -288,6 +300,24 @@ final class ParallelLayout {
     }
 
     StageLayout.Bounds divider(Axis axis) { return dividers[axis.ordinal()]; }
+
+    boolean oppositeSides(int a, int b, Axis axis) {
+        if (!tileTouchesDivider(a, axis) || !tileTouchesDivider(b, axis)) return false;
+        StageLayout.Bounds gap = divider(axis);
+        return axis.isColumn() ? (tiles[a].right <= gap.left) != (tiles[b].right <= gap.left)
+                : (tiles[a].bottom <= gap.top) != (tiles[b].bottom <= gap.top);
+    }
+
+    boolean fitsCard(StageLayout.Bounds area, float density) {
+        return width == Math.round(area.width()) && height == Math.round(area.height())
+                && columnGutter == Math.min(Math.round(GUTTER_DP * density), Math.max(0, width - 2));
+    }
+
+    StageLayout.Bounds cardMember(StageLayout.Bounds area, int index) {
+        StageLayout.Bounds tile = tiles[index];
+        return new StageLayout.Bounds(area.left + tile.left, area.top + tile.top,
+                area.left + tile.right, area.top + tile.bottom);
+    }
 
     boolean tileTouchesDivider(int tileIndex, Axis axis) {
         if (axis == null || tileIndex < 0 || tileIndex >= tiles.length) return false;

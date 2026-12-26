@@ -25,7 +25,7 @@ final class ParallelLayoutPicker {
         int columns = presets.size() <= 2 ? 2 : 3;
         int dialogWidth = columns == 2 ? 320 : 420;
         WorkbenchDialog dialog = new WorkbenchDialog(activity, "多窗布局",
-                "当前 " + tileCount + " 个窗口 · 自动记忆各窗口数偏好", dialogWidth);
+                "当前 " + tileCount + " 个窗口 · 自动记忆布局和比例", dialogWidth);
         if (anchor != null) dialog.anchoredTo(anchor);
         Context c = dialog.getContext();
         LinearLayout grid = WorkbenchUi.column(c);

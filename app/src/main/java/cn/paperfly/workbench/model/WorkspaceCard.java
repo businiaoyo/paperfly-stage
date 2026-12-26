@@ -18,6 +18,8 @@ public final class WorkspaceCard {
     public final Map<String,Float> paneWeights;
     public final List<Float> weights;
     public final boolean freeform;
+    /** Optional per-card layout, independent of the multi-task workspace preferences. */
+    public final ParallelLayoutPreferences grid;
     public final Map<String,WindowPlacement> placements;
     public final int axis; // 0: adaptive, 1: horizontal, 2: vertical
 
@@ -33,6 +35,13 @@ public final class WorkspaceCard {
     }
     public WorkspaceCard(String id,List<AppTarget> apps,String focusedWindowId,Map<String,Float> weights,int axis,
                          boolean freeform,Map<String,WindowPlacement> placements) {
+        this(id,apps,focusedWindowId,weights,axis,freeform,placements,ParallelLayoutPreferences.DEFAULT);
+    }
+    private WorkspaceCard(String id,List<AppTarget> apps,String focusedWindowId,Map<String,Float> weights,int axis,
+                          boolean freeform,Map<String,WindowPlacement> placements,ParallelLayoutPreferences grid) {
+        if(!grid.isDefault()&&(grid.presets.size()!=1||grid.presetFor(apps.size())==null))
+            throw new IllegalArgumentException("Grid does not match card size");
+        this.grid=grid;
         this.paneWeights=SplitWeights.validate(apps,weights);
         this.weights=Collections.unmodifiableList(new ArrayList<>(this.paneWeights.values()));
         LinkedHashMap<String,WindowPlacement> positions=new LinkedHashMap<>();
@@ -59,13 +68,16 @@ public final class WorkspaceCard {
         return freeform&&apps.size()>1;
     }
 
+    public WorkspaceCard withGrid(ParallelLayoutPreferences layout) {
+        return new WorkspaceCard(id,apps,focusedWindowId,paneWeights,axis,freeform,placements,layout);
+    }
     public WorkspaceCard withFocus(String component) {
         Map<String,WindowPlacement> ordered=new LinkedHashMap<>(placements);
         if(freeform&&!focusedWindowId.equals(component)){
             List<String> keys=new ArrayList<>(placements.keySet());keys.sort(java.util.Comparator.comparingInt(k->placements.get(k).order));keys.remove(component);keys.add(component);
             for(int i=0;i<keys.size();i++)ordered.put(keys.get(i),placements.get(keys.get(i)).withOrder(i));
         }
-        return new WorkspaceCard(id,apps,component,paneWeights,axis,freeform,ordered);
+        return new WorkspaceCard(id,apps,component,paneWeights,axis,freeform,ordered,grid);
     }
     public WorkspaceCard withApps(List<AppTarget> members,String focus) {
         return withApps(members,focus,SplitWeights.reconcile(members,paneWeights));
@@ -73,14 +85,15 @@ public final class WorkspaceCard {
     public WorkspaceCard withApps(List<AppTarget> members,String focus,Map<String,Float> weights) {
         Map<String,WindowPlacement> kept=new LinkedHashMap<>();
         for(AppTarget member:members)if(placements.containsKey(member.id))kept.put(member.id,placements.get(member.id));
-        return new WorkspaceCard(id,members,focus,weights,axis,freeform,kept);
+        return new WorkspaceCard(id,members,focus,weights,axis,freeform,kept,
+                members.size()==apps.size()?grid:ParallelLayoutPreferences.DEFAULT);
     }
     public WorkspaceCard withFreeform(boolean value) {
-        return new WorkspaceCard(id,apps,focusedWindowId,paneWeights,axis,value,placements);
+        return new WorkspaceCard(id,apps,focusedWindowId,paneWeights,axis,value,placements,grid);
     }
     public WorkspaceCard withPlacement(String component,WindowPlacement placement) {
         Map<String,WindowPlacement> changed=new LinkedHashMap<>(placements);changed.put(component,placement.withOrder(placements.get(component).order));
-        return new WorkspaceCard(id,apps,focusedWindowId,paneWeights,axis,freeform,changed);
+        return new WorkspaceCard(id,apps,focusedWindowId,paneWeights,axis,freeform,changed,grid);
     }
     public WorkspaceCard withSplit(float weight,int direction) {
         return new WorkspaceCard(id,apps,focusedWindowId,weight,direction,false,placements);
