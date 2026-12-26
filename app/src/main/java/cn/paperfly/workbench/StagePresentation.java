@@ -162,7 +162,10 @@ final class StagePresentation {
     }
     boolean setParallelFraction(ParallelLayout.Preset preset, ParallelLayout.Axis axis, float value) {
         if (preset == null) return false;
-        float[] row = parallelFractions[preset.ordinal()];
+        return adjustFraction(parallelFractions[preset.ordinal()], preset, axis, value);
+    }
+
+    static boolean adjustFraction(float[] row, ParallelLayout.Preset preset, ParallelLayout.Axis axis, float value) {
         boolean changed = false;
         if (preset.usesTriColumns() && axis == ParallelLayout.Axis.COLUMNS) {
             float first = ParallelLayout.clampTriFirst(value);

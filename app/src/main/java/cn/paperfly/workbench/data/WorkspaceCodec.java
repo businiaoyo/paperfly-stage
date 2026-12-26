@@ -449,8 +449,10 @@ public final class WorkspaceCodec {
             if(version>=8){weights=new LinkedHashMap<>();JSONObject panes=item.getJSONObject("paneWeights");
                 for(java.util.Iterator<String> keys=panes.keys();keys.hasNext();){String key=keys.next();weights.put(key,(float)panes.getDouble(key));}}
             else weights=cn.paperfly.workbench.model.SplitWeights.legacy(apps,version>=2?(float)item.getDouble("firstWeight"):.5f);
-            cards.add(new WorkspaceCard(item.getString("id"), apps, version>=6?item.getString("focusedWindowId"):new AppTarget(item.getString("focusedComponent")).id,
-                    weights,version>=2?item.getInt("axis"):0,version>=5&&item.getBoolean("freeform"),placements));
+            WorkspaceCard card=new WorkspaceCard(item.getString("id"), apps, version>=6?item.getString("focusedWindowId"):new AppTarget(item.getString("focusedComponent")).id,
+                    weights,version>=2?item.getInt("axis"):0,version>=5&&item.getBoolean("freeform"),placements);
+            if(item.has("stageGrid"))card=card.withGrid(readParallelLayouts(item.getJSONObject("stageGrid")));
+            cards.add(card);
         }
         WorkspaceOptions options=WorkspaceOptions.DEFAULT;
         if(version>=7) options=readOptions(value.getJSONObject("options"),version);
@@ -541,7 +543,9 @@ public final class WorkspaceCodec {
                 WindowPlacement p=entry.getValue();positions.put(entry.getKey(),new JSONObject().put("x",(double)p.x).put("y",(double)p.y).put("width",(double)p.width).put("height",(double)p.height).put("order",p.order));
             }
             JSONObject weights=new JSONObject();for(Map.Entry<String,Float> entry:card.paneWeights.entrySet())weights.put(entry.getKey(),(double)entry.getValue());
-            cards.put(new JSONObject().put("id", card.id).put("apps", apps).put("focusedWindowId", card.focusedWindowId).put("paneWeights",weights).put("axis",card.axis).put("freeform",card.freeform).put("placements",positions));
+            JSONObject item=new JSONObject().put("id", card.id).put("apps", apps).put("focusedWindowId", card.focusedWindowId).put("paneWeights",weights).put("axis",card.axis).put("freeform",card.freeform).put("placements",positions);
+            if(!card.grid.isDefault())item.put("stageGrid",writeParallelLayouts(card.grid));
+            cards.put(item);
         }
         return new JSONObject().put("id", definition.id).put("name", definition.name).put("cards", cards)
                 .put("style", preferences).put("options", writeOptions(definition.options));

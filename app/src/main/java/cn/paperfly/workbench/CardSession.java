@@ -124,6 +124,19 @@ final class CardSession {
         for(int i=0;i<card.apps.size();i++)cards.add(at+i,WorkspaceCard.single(i==0?card.id:UUID.randomUUID().toString(),card.apps.get(i)));
         draft.replace(draft.snapshot().withCards(cards));
     }
+    boolean updateGrid(WorkspaceCard original,ParallelLayoutPreferences grid){
+        if(original!=card(primary())||original==null||original.effectiveFreeform()||original.grid.equals(grid))return false;
+        replace(original,original.withGrid(grid));
+        return true;
+    }
+    boolean swapPanes(WorkspaceCard original,int from,int to){
+        if(original!=card(primary())||original==null||original.effectiveFreeform()||from==to
+                ||Math.min(from,to)<0||Math.max(from,to)>=original.apps.size())return false;
+        List<AppTarget> next=new ArrayList<>(original.apps);
+        Collections.swap(next,from,to);
+        replace(original,original.withApps(next,original.focusedWindowId,SplitWeights.ordered(next,original.weights)));
+        return true;
+    }
     void splitOptions(float firstWeight,int axis){
         WorkspaceCard card=card(primary());if(card==null)return;List<WorkspaceCard> cards=new ArrayList<>(draft.snapshot().cards);
         cards.set(cards.indexOf(card),card.withSplit(firstWeight,axis));draft.replace(draft.snapshot().withCards(cards));

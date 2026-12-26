@@ -19,6 +19,9 @@ final class SplitDivider extends FrameLayout {
         void begin(WorkspaceCard card);
         void preview(WorkspaceCard card,List<Float> weights);
         void end(WorkspaceCard card,List<Float> weights,boolean commit);
+        void previewGrid(WorkspaceCard preview);
+        void endGrid(WorkspaceCard original,WorkspaceCard preview,boolean commit);
+        void editGrid(WorkspaceCard card,ParallelLayout grid,ParallelLayout.Axis axis,View anchor);
         void edit(WorkspaceCard card,int boundary,boolean horizontal,View anchor);
     }
     private final Actions actions;
@@ -37,7 +40,74 @@ final class SplitDivider extends FrameLayout {
         super(context);this.actions=actions;slop=ViewConfiguration.get(context).getScaledTouchSlop();setWillNotDraw(false);setClipChildren(false);setClipToPadding(false);
         setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
     }
+    private ParallelDividers gridHandles;
+    private ParallelLayout gridLayout;
+    private WorkspaceCard gridPreview;
+    private float gridDensity;
+
+    void configureGrid(WorkspaceCard value,StageLayout.Bounds area,float density){
+        if(gridHandles==null){
+            gridHandles=new ParallelDividers(getContext(),new GridListener());
+            addView(gridHandles,new LayoutParams(1,1));
+        }
+        if(active>=0)cancel();
+        if(gridDensity==density&&card==value&&bounds!=null&&gridLayout!=null&&bounds.left==area.left&&bounds.top==area.top
+                &&bounds.right==area.right&&bounds.bottom==area.bottom)return;
+        gridHandles.cancel();
+        for(Handle h:handles)removeView(h);
+        handles.clear();
+        card=value;bounds=area;gridDensity=density;
+        gridLayout=ParallelLayout.forCard(value,area,density);
+        gridHandles.setTranslationX(area.left);
+        gridHandles.setTranslationY(area.top);
+        gridHandles.setLayoutParams(new LayoutParams(Math.round(area.width()),Math.round(area.height())));
+        gridHandles.update(gridLayout,card.grid.fractionsFor(gridLayout.preset().name()));
+    }
+    boolean handlesKey(View focus,int key){
+        return gridLayout!=null&&gridHandles.handlesKey(focus,key);
+    }
+    private final class GridListener implements ParallelDividers.Listener {
+        public boolean begin(ParallelLayout.Axis axis){
+            if(gridLayout==null)return false;
+            gridPreview=card;
+            actions.begin(card);
+            return true;
+        }
+        public void move(ParallelLayout.Axis axis,float coordinate){
+            if(gridPreview!=null)adjust(axis,gridLayout.fractionFor(axis,coordinate));
+        }
+        private void adjust(ParallelLayout.Axis axis,float requested){
+            if(!Float.isFinite(requested))return;
+            ParallelLayout.Preset preset=gridLayout.preset();
+            float[] values=card.grid.fractionsFor(preset.name());
+            StagePresentation.adjustFraction(values,preset,axis,gridLayout.constrainedFraction(axis,requested));
+            WorkspaceCard next=card.withGrid(card.grid.withFractions(preset.name(),values));
+            if(next.grid.equals(gridPreview.grid))return;
+            gridPreview=next;
+            gridHandles.update(ParallelLayout.forCard(next,bounds,gridDensity),values);
+            actions.previewGrid(next);
+        }
+        public void end(boolean commit){
+            WorkspaceCard next=gridPreview;
+            gridPreview=null;
+            if(next==null)return;
+            gridHandles.update(gridLayout,card.grid.fractionsFor(gridLayout.preset().name()));
+            actions.endGrid(card,next,commit);
+        }
+        public void step(ParallelLayout.Axis axis,int direction){
+            if(!begin(axis))return;
+            float[] values=card.grid.fractionsFor(gridLayout.preset().name());
+            adjust(axis,values[axis.ordinal()]+direction*.02f);
+            end(true);
+        }
+        public void tap(ParallelLayout.Axis axis,View anchor){
+            if(gridLayout!=null)actions.editGrid(card,gridLayout,axis,anchor);
+        }
+    }
     void configure(WorkspaceCard value,StageLayout.Bounds area,boolean across,float spacing){
+        if(gridLayout!=null){
+            gridHandles.cancel();gridHandles.update(null,.5f,.5f,.5f);gridLayout=null;
+        }
         if(dragging()&&(!value.id.equals(card.id)||!value.apps.equals(card.apps)||!value.weights.equals(card.weights)
                 ||across!=horizontal||gap!=spacing||bounds.left!=area.left||bounds.top!=area.top||bounds.right!=area.right||bounds.bottom!=area.bottom))cancel();
         card=value;bounds=area;horizontal=across;gap=spacing;if(!dragging())preview=value.weights;
@@ -45,11 +115,12 @@ final class SplitDivider extends FrameLayout {
         while(handles.size()<value.apps.size()-1){Handle handle=new Handle(getContext(),handles.size());handles.add(handle);addView(handle,new LayoutParams(1,1));}
         position();
     }
-    boolean dragging(){return active>=0;}
-    boolean resizing(){return active>=0&&moved;}
+    boolean dragging(){return active>=0||gridHandles!=null&&gridHandles.dragging();}
+    boolean resizing(){return active>=0&&moved||gridPreview!=null;}
     int activeBoundary(){return active;}
     void cancel(){
-        if(!dragging())return;
+        if(gridHandles!=null)gridHandles.cancel();
+        if(active<0)return;
         preview=card.weights;
         finish(false);
     }
@@ -79,7 +150,7 @@ final class SplitDivider extends FrameLayout {
         if(anyChanged||dragging()||moved)invalidate();
     }
     @Override protected void onDraw(Canvas canvas){
-        if(!dragging()||!moved)return;
+        if(active<0||!moved)return;
         float middle=horizontal?(bounds.top+bounds.bottom)/2:(bounds.left+bounds.right)/2;
         float x=horizontal?coordinate(active):middle,y=horizontal?middle-dp(38):coordinate(active)-dp(16);
         paint.setStyle(Paint.Style.FILL);

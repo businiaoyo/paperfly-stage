@@ -530,6 +530,24 @@ public final class StageActivity extends Activity {
                 }
                 refreshDock();
             }
+            public void previewGrid(WorkspaceCard preview){
+                splitPreview=preview;
+                if(!splitResizeMask.isDragging())beginSplitResizeMaskDrag(new ArrayList<>(preview.paneWeights.keySet()));
+                arrange(false);
+            }
+            public void endGrid(WorkspaceCard original,WorkspaceCard preview,boolean commit){
+                if(commit&&!parallelMode()&&slots.updateGrid(original,preview.grid)){
+                    splitCommitting=true;splitPreview=slots.card(slots.primary());
+                    groupChanged();
+                }else{
+                    splitPreview=null;splitCommitting=false;
+                    arrange(true);focusCurrent();
+                }
+                finishUncommittedResize();refreshDock();
+            }
+            public void editGrid(WorkspaceCard card,ParallelLayout grid,Axis axis,View anchor){
+                gridActions(card,grid,axis,anchor);
+            }
             public void edit(WorkspaceCard card,int boundary,boolean horizontal,View anchor){splitWindowActions(card,boundary,horizontal,anchor);}
         });
         scene.addView(splitDivider,new FrameLayout.LayoutParams(-1,-1));splitDivider.setTranslationZ(dp(50));splitDivider.setVisibility(View.GONE);
@@ -2918,6 +2936,12 @@ public final class StageActivity extends Activity {
         boolean fullscreenPrimary=presentation.workspaceFullscreen();
         StageLayout canvas=canvasLayout(fullscreenPrimary);StageLayout.Bounds reference=canvas.canvasTarget(0,0),target=target(0);
         StageLayout.Bounds area=fullscreenPrimary?StageLayout.mapMemberFill(target,reference,reference):StageLayout.mapMember(target,reference,reference);
+        if(!card.grid.isDefault()){
+            float scale=area.width()/reference.width();
+            if(scale>0)splitDivider.configureGrid(card,area,getResources().getDisplayMetrics().density*scale);
+            splitDivider.setVisibility(scale>0?View.VISIBLE:View.GONE);
+            return;
+        }
         StageLayout.Bounds first=canvas.member(reference,0,card.weights,card.axis);
         boolean horizontal=first.height()==reference.height();float scale=horizontal?area.width()/reference.width():area.height()/reference.height();
         splitDivider.configure(card,area,horizontal,dp(4)*scale);splitDivider.setVisibility(View.VISIBLE);
@@ -5917,7 +5941,17 @@ public final class StageActivity extends Activity {
         }
         return changed;
     }
+    private final java.util.Map<WorkspaceCard,ParallelLayout> stageGrids=new java.util.WeakHashMap<>();
     private StageLayout.Bounds memberInCard(AppWindow w,WorkspaceCard card,StageLayout geometry,StageLayout.Bounds bounds){
+        if(!card.effectiveFreeform()&&!card.grid.isDefault()){
+            float density=getResources().getDisplayMetrics().density;
+            ParallelLayout grid=stageGrids.get(card);
+            if(grid==null||!grid.fitsCard(bounds,density)){
+                grid=ParallelLayout.forCard(card,bounds,density);
+                stageGrids.put(card,grid);
+            }
+            return grid.cardMember(bounds,memberIndex(w,card));
+        }
         return card.effectiveFreeform()?geometry.freeMember(bounds,card.placements.get(w.windowId)):
                 geometry.member(bounds,memberIndex(w,card),card.weights,card.axis);
     }
@@ -5928,7 +5962,7 @@ public final class StageActivity extends Activity {
         if(card.apps.size()>1){
             boolean fullscreenPrimary=presentation.workspaceFullscreen()&&slots.primaryCard(w.id);
             StageLayout canvas=canvasLayout(fullscreenPrimary);StageLayout.Bounds reference=canvas.canvasTarget(0,0);
-            StageLayout.Bounds member=canvas.member(reference,memberIndex(w,card),card.weights,card.axis);
+            StageLayout.Bounds member=memberInCard(w,card,canvas,reference);
             boolean sideSplitFill=!slots.primaryCard(w.id)&&!iconRail();
             return (fullscreenPrimary||sideSplitFill)
                     ?StageLayout.mapMemberFill(cardBounds,reference,member)
@@ -5941,6 +5975,7 @@ public final class StageActivity extends Activity {
         if(w.requestedCanvas!=null)return true;
         WorkspaceCard card=slots.card(w.id);
         int index=memberIndex(w,card);
+        if(!card.grid.equals(splitPreview.grid))return true;
         if(index<0||index>=card.weights.size()||index>=splitPreview.weights.size())return false;
         return Math.abs(splitPreview.weights.get(index)-card.weights.get(index))>1e-5f;
     }
@@ -6847,14 +6882,56 @@ public final class StageActivity extends Activity {
             });
         });
     }
+    private void pickStageGrid(WorkspaceCard card){
+        int count=card.apps.size();
+        ParallelLayout.Preset current=ParallelLayout.Preset.byName(card.grid.presetFor(count),count);
+        ParallelLayoutPicker.show(this,null,count,current,this::showWorkbenchDialog,preset->{
+            if(!parallelMode()&&slots.updateGrid(card,card.grid.withPreset(count,preset.name())))groupChanged();
+        });
+    }
+    private String paneName(WorkspaceCard card,int index){
+        String id=card.apps.get(index).id;
+        for(AppWindow w:windows)if(w.windowId.equals(id))return (index+1)+" · "+w.name;
+        return "窗口 "+(index+1);
+    }
+    private void swapStagePanes(WorkspaceCard card,int first,int second){
+        if(!parallelMode()&&slots.swapPanes(card,first,second))groupChanged();
+    }
+    private void chooseStagePane(WorkspaceCard card,int from){
+        WorkbenchDialog dialog=new WorkbenchDialog(this,"调整位置",from<0?"先选择要移动的窗口":"与 "+paneName(card,from)+" 交换位置",400);
+        for(int i=0;i<card.apps.size();i++){
+            if(i==from)continue;
+            int to=i;
+            dialog.row(WorkbenchIcon.Kind.SWITCH_MODE,paneName(card,i),null,from<0,false,()->{
+                if(from<0)chooseStagePane(card,to);else swapStagePanes(card,from,to);
+            });
+        }
+        showWorkbenchDialog(dialog);
+    }
+    private void gridActions(WorkspaceCard card,ParallelLayout grid,Axis axis,View anchor){
+        if(parallelMode()||card!=slots.card(slots.primary()))return;
+        WorkbenchDialog dialog=new WorkbenchDialog(this,axis.isColumn()?"左右交换":"上下交换",
+                "选择分隔条两侧的窗口",420).anchoredTo(anchor);
+        for(int i=0;i<card.apps.size();i++)for(int j=i+1;j<card.apps.size();j++){
+            if(!grid.oppositeSides(i,j,axis))continue;
+            int first=i,second=j;
+            dialog.row(WorkbenchIcon.Kind.SWITCH_MODE,paneName(card,i)+" ↔ "+paneName(card,j),
+                    null,false,false,()->swapStagePanes(card,first,second));
+        }
+        dialog.row(WorkbenchIcon.Kind.LAYOUT_GRID,"调整位置","选择任意两个窗口交换",true,false,()->chooseStagePane(card,-1));
+        dialog.row(WorkbenchIcon.Kind.SPLIT,"分屏卡片","切换布局或拆分卡片",true,false,this::editGroup);
+        showWorkbenchDialog(dialog);
+    }
+
     private void editGroup(){
         AppWindow current=primary();if(current==null){pickApp();return;}
         WorkspaceCard card=slots.card(current.id);List<SplitCardPanel.Item> choices=new ArrayList<>();
         for(AppWindow w:windows)if(!slots.primaryCard(w.id)&&slots.representative(w.id)==w.id)choices.add(new SplitCardPanel.Item(w.id,cardName(w)));
         showWorkbenchDialog(SplitCardPanel.create(this,card,cardName(current),choices,
                 ()->{slots.splitPrimary();groupChanged();},id->{AppWindow w=byId(id);if(w!=null)resumeRailCard(w,()->{slots.mergeIntoPrimary(id);groupChanged();},null);},
+                ()->pickStageGrid(card),()->chooseStagePane(card,-1),
                 (ratio,axis)->{
-                    if(!card.effectiveFreeform()&&card.axis==axis&&!card.weights.equals(ratio)){
+                    if(card.grid.isDefault()&&!card.effectiveFreeform()&&card.axis==axis&&!card.weights.equals(ratio)){
                         applySplitRatio(ratio,axis);
                     }else{
                         slots.splitOptions(ratio,axis);groupChanged();
@@ -6869,7 +6946,7 @@ public final class StageActivity extends Activity {
     }
     private void groupChanged(){
         AppWindow w=primary();WorkspaceCard card=w==null?null:slots.card(w.id);
-        if(splitCommitting&&(!sameSplitPreview(card)||!splitPreview.weights.equals(card.weights))){
+        if(splitCommitting&&(!sameSplitPreview(card)||!splitPreview.weights.equals(card.weights)||!splitPreview.grid.equals(card.grid))){
             splitCommitting=false;splitPreview=null;
         }
         railActivity.invalidate();railActivityFailed=false;layoutDirty=true;relayout(true);arrange(true);ensurePrimaryCardLoading();focusCurrent();changed();finishSplitPreview();
@@ -7746,6 +7823,7 @@ public final class StageActivity extends Activity {
                 break;
             case KeyEvent.KEYCODE_N:pickApp();break;}}return true;}
         View focusedView=getCurrentFocus();
+        if(splitDivider!=null&&splitDivider.handlesKey(focusedView,e.getKeyCode()))return dispatchHostKey(e);
         if(parallelDividers!=null&&parallelDividers.handlesKey(focusedView,e.getKeyCode()))return dispatchHostKey(e);
         if((sideActions!=null&&sideActions.hasFocus()||parallelMode()&&(parallelTools.hasFocus()||dock.hasFocus()))
                 &&(e.getKeyCode()==KeyEvent.KEYCODE_DPAD_CENTER||e.getKeyCode()==KeyEvent.KEYCODE_ENTER||e.getKeyCode()==KeyEvent.KEYCODE_SPACE))return dispatchHostKey(e);
