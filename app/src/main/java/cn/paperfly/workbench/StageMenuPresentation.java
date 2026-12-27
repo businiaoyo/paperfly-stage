@@ -45,6 +45,7 @@ final class StageMenuPresentation {
         TRANSFER_SHELF,
         KEEP_SCREEN_ON,
         POWER_OVERLAY,
+        CANVAS_BUDGET,
         DOCK_VISIBLE,
         DOCK_SETTINGS,
         NOTIFICATION_ROUTING,
@@ -305,7 +306,7 @@ final class StageMenuPresentation {
 
     StageMenuPresentation(boolean hasApp, boolean multiMember, boolean fullscreen, boolean railActive) {
         this(hasApp, multiMember, fullscreen, railActive, PlatformCapabilities.ANDROID_11, true, WorkspaceMode.STAGE,
-                false, ScreenOnMode.PRIMARY, false, true, WorkspaceStyle.DEFAULT, false, MenuSlots.DEFAULT, true);
+                false, ScreenOnMode.PRIMARY, false, true, WorkspaceStyle.DEFAULT, false, MenuSlots.DEFAULT, true, false);
     }
 
     StageMenuPresentation(boolean hasApp, boolean multiMember, boolean fullscreen, boolean railActive,
@@ -314,7 +315,7 @@ final class StageMenuPresentation {
                           boolean parallelMenusPinned, WorkspaceStyle style, boolean supportsTopRail) {
         this(hasApp, multiMember, fullscreen, railActive, sdkInt, cardCommands, mode,
                 showPairAxis, screenOnMode, powerOverlay, parallelMenusPinned, style, supportsTopRail,
-                MenuSlots.DEFAULT, true);
+                MenuSlots.DEFAULT, true, false);
     }
 
     StageMenuPresentation(boolean hasApp, boolean multiMember, boolean fullscreen, boolean railActive,
@@ -334,14 +335,25 @@ final class StageMenuPresentation {
                           MenuSlots slots, boolean dockVisible, boolean stageEnlarged) {
         this(hasApp, multiMember, fullscreen, railActive, sdkInt, cardCommands, mode,
                 showPairAxis, screenOnMode, powerOverlay, parallelMenusPinned, style, supportsTopRail,
-                slots, dockVisible, stageEnlarged, LayoutInfo.UNKNOWN);
+                slots, dockVisible, stageEnlarged, LayoutInfo.UNKNOWN, false);
     }
 
     StageMenuPresentation(boolean hasApp, boolean multiMember, boolean fullscreen, boolean railActive,
                           int sdkInt, boolean cardCommands, WorkspaceMode mode,
                           boolean showPairAxis, ScreenOnMode screenOnMode, boolean powerOverlay,
                           boolean parallelMenusPinned, WorkspaceStyle style, boolean supportsTopRail,
-                          MenuSlots slots, boolean dockVisible, boolean stageEnlarged, LayoutInfo layout) {
+                          MenuSlots slots, boolean dockVisible, boolean stageEnlarged, boolean unlimitedBudget) {
+        this(hasApp, multiMember, fullscreen, railActive, sdkInt, cardCommands, mode,
+                showPairAxis, screenOnMode, powerOverlay, parallelMenusPinned, style, supportsTopRail,
+                slots, dockVisible, stageEnlarged, LayoutInfo.UNKNOWN, unlimitedBudget);
+    }
+
+    StageMenuPresentation(boolean hasApp, boolean multiMember, boolean fullscreen, boolean railActive,
+                          int sdkInt, boolean cardCommands, WorkspaceMode mode,
+                          boolean showPairAxis, ScreenOnMode screenOnMode, boolean powerOverlay,
+                          boolean parallelMenusPinned, WorkspaceStyle style, boolean supportsTopRail,
+                          MenuSlots slots, boolean dockVisible, boolean stageEnlarged, LayoutInfo layout,
+                          boolean unlimitedBudget) {
         boolean canReturnToPhysical = PlatformCapabilities.supportsWindowTransactions(sdkInt);
         this.mode = mode == null ? WorkspaceMode.DEFAULT : mode;
         this.hasApp = hasApp;
@@ -372,7 +384,7 @@ final class StageMenuPresentation {
                 MenuSlotAction action = parallel ? resolvedSlots.parallelHero(i) : resolvedSlots.stageHero(i);
                 if (!StageMenuCustomization.isSupportedOnSdk(action, sdkInt)) continue;
                 Row hero = buildHeroRow(action, i, hasApp, multiMember, fullscreen, railActive, sdkInt,
-                        cardCommands, parallel, screenOnMode, powerOverlay, parallelMenusPinned, dockVisible, this.stageEnlarged);
+                        cardCommands, parallel, screenOnMode, powerOverlay, parallelMenusPinned, dockVisible, this.stageEnlarged, unlimitedBudget);
                 if (hero != null) {
                     heroes.add(hero);
                     heroActions.add(action);
@@ -494,6 +506,7 @@ final class StageMenuPresentation {
             more.add(new Row(Command.POWER_OVERLAY, "功耗悬浮胶囊", null, "在角落悬浮显示实时功耗与温度", true, powerOverlay, true, false));
             more.add(new Row(Command.SHORTCUTS, "手势与快捷键", null, "查看多指手势与键盘操作方式", false, false, true, false));
         }
+        more.add(new Row(Command.CANVAS_BUDGET, "无预算限制", null, "所有窗口按原生像素分配画布，不再受 40MP 预算限制", true, unlimitedBudget, true, false));
         if (sdkInt >= 31) {
             more.add(new Row(Command.NOTIFICATION_ROUTING, "通知跳转", null,
                     "点系统通知直接回到工作台对应窗口", false, false, true, false));
@@ -527,7 +540,7 @@ final class StageMenuPresentation {
     private static Row buildHeroRow(MenuSlotAction action, int slotIndex, boolean hasApp, boolean multiMember,
                                     boolean fullscreen, boolean railActive, int sdkInt, boolean cardCommands,
                                     boolean parallelMode, ScreenOnMode screenOnMode, boolean powerOverlay,
-                                    boolean parallelMenusPinned, boolean dockVisible, boolean stageEnlarged) {
+                                    boolean parallelMenusPinned, boolean dockVisible, boolean stageEnlarged, boolean unlimitedBudget) {
         switch (action) {
             case OPEN_ON_PHYSICAL:
                 return new Row(Command.OPEN_ON_PHYSICAL, "切回原屏", null,
@@ -544,6 +557,10 @@ final class StageMenuPresentation {
                         : dockVisibleRow(dockVisible, fullscreen, stageEnlarged).withSlotIndex(slotIndex);
             case POWER_OVERLAY:
                 return powerOverlayRow(powerOverlay).withSlotIndex(slotIndex);
+            case CANVAS_BUDGET:
+                return new Row(Command.CANVAS_BUDGET, "无预算限制", null,
+                        unlimitedBudget ? "已开启 · 所有窗口原生像素画布" : "40MP 预算 · 超限窗口回退 1920",
+                        true, unlimitedBudget, true, false, slotIndex);
             case KEEP_SCREEN_ON:
                 boolean always = screenOnMode == ScreenOnMode.ALWAYS;
                 return new Row(Command.KEEP_SCREEN_ON, "息屏策略", always ? "常亮" : "自动",
