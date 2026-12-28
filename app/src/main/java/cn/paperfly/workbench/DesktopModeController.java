@@ -73,6 +73,7 @@ final class DesktopModeController implements StageModeController {
         default void taskbarSelect(String id) { select(id); }
         default void taskMenu(String id, StageDock.Item shortcut, View anchor) {}
         default void openShortcut(StageDock.Item shortcut) {}
+        default String taskbarAlignment() { return DesktopTaskbarAlignment.CENTER_NAME; }
         default void showDesktop() {}
         void openSystemPanel(PanelRequest request);
     }
@@ -156,6 +157,7 @@ final class DesktopModeController implements StageModeController {
             bar.restoreFrom(previous);
             scene.removeView(previous);
         }
+        bar.setAlignment(DesktopTaskbarAlignment.isLeft(host.taskbarAlignment()));
         bar.setTranslationZ(23 * dp);
         scene.addView(bar, params);
     }
@@ -197,6 +199,18 @@ final class DesktopModeController implements StageModeController {
 
     void showTaskbar(boolean show) {
         if (bar != null) bar.setVisibility(show ? View.VISIBLE : View.INVISIBLE);
+    }
+
+    void setTaskbarAlignment(boolean alignLeft) {
+        if (bar != null) bar.setAlignment(alignLeft);
+    }
+
+    void setStatusOptions(DesktopStatusPreferences.Options options) {
+        if (bar != null) bar.setStatusOptions(options);
+    }
+
+    void setNetworkSpeed(String text) {
+        if (bar != null) bar.setNetworkSpeed(text);
     }
     void setTrayActive(boolean active) {
         if (!active) releasePanelFocus();

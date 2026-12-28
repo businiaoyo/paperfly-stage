@@ -70,10 +70,11 @@ final class DesktopTaskbar extends FrameLayout {
     private final Actions actions;
     private final LinearLayout leftZone, centerZone, rightZone, row, trayPill, notifications, clockBox;
     private final HorizontalScrollView scroll;
-    private final View startButton, addButton, arrangeButton, separator, showDesktopSliver;
+    private final View addButton, arrangeButton, separator, showDesktopSliver;
     private boolean compactControls;
+    private boolean alignLeft;
     private int timeWidth;
-    private final TextView statusTitle, statusSub, batteryText, clockTime, clockDate;
+    private final TextView statusSub, batteryText, clockTime, clockDate;
     private final StatusGlyphs statusGlyphs;
     private final Map<String, TaskSlot> tasks = new HashMap<>();
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -86,9 +87,11 @@ final class DesktopTaskbar extends FrameLayout {
     private boolean receiverRegistered;
     private int lastStatusTotal = -1, lastStatusVisible = -1;
     private String lastStatusPower;
+    private DesktopStatusPreferences.Options statusOptions = DesktopStatusPreferences.Options.DEFAULT;
+    private String networkText = "";
     private String countText = "桌面就绪", fullText = countText;
     private int countWidth, fullWidth;
-    private final int titleWidth;
+    private final int miniLogoW, miniLogoH;
     private boolean trayActive;
     private ConnectivityManager connectivityManager;
     private ConnectivityManager.NetworkCallback networkCallback;
@@ -114,48 +117,37 @@ final class DesktopTaskbar extends FrameLayout {
                 new int[]{0xeb151922, 0xf510131a});
         setBackground(bg);
 
-        // Left zone: subtle PC status widget (hidden automatically on narrow screens).
+        // Left zone: the single Start entry — mini Windows glyph above the live status line.
+        // The former duplicate centre Start button was removed so both icons no longer
+        // trigger the same action from two different places.
+        miniLogoW = dp(18);
+        miniLogoH = dp(16);
         leftZone = new LinearLayout(context);
-        leftZone.setGravity(Gravity.CENTER_VERTICAL);
-        leftZone.setOrientation(LinearLayout.HORIZONTAL);
-        leftZone.setPadding(dp(8), 0, dp(8), 0);
+        leftZone.setGravity(Gravity.CENTER_HORIZONTAL);
+        leftZone.setOrientation(LinearLayout.VERTICAL);
+        leftZone.setPadding(dp(6), dp(2), dp(6), 0);
         leftZone.setBackground(WorkbenchUi.touch(context, 0, 7));
         leftZone.setFocusable(true);
-        leftZone.setContentDescription("PC 模式状态，点击打开菜单");
-        leftZone.setOnClickListener(v -> actions.onWorkspaceMenu());
+        leftZone.setContentDescription("开始菜单，" + countText + "，点击打开");
+        leftZone.setOnClickListener(v -> actions.onStart());
+        leftZone.setOnLongClickListener(v -> { actions.onWorkspaceMenu(); return true; });
 
-        View statusDot = new View(context);
-        statusDot.setBackground(WorkbenchUi.shape(context, WorkbenchUi.SUCCESS, 4));
-        LinearLayout.LayoutParams dotLp = new LinearLayout.LayoutParams(dp(6), dp(6));
-        dotLp.rightMargin = dp(7);
-        leftZone.addView(statusDot, dotLp);
+        leftZone.addView(new MiniStartGlyph(context),
+                new LinearLayout.LayoutParams(miniLogoW, miniLogoH));
 
-        LinearLayout statusTextCol = new LinearLayout(context);
-        statusTextCol.setOrientation(LinearLayout.VERTICAL);
-        statusTitle = WorkbenchUi.text(context, "PC 模式", 10, WorkbenchUi.INK);
-        statusTitle.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
-        statusSub = WorkbenchUi.text(context, "桌面就绪", 9, WorkbenchUi.MUTED);
-        singleLine(statusTitle);
+        statusSub = WorkbenchUi.text(context, countText, 9, WorkbenchUi.MUTED);
         singleLine(statusSub);
-        titleWidth = textWidth(statusTitle, "PC 模式");
+        LinearLayout.LayoutParams statusLp = new LinearLayout.LayoutParams(
+                LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT);
+        statusLp.topMargin = dp(3);
         countWidth = fullWidth = textWidth(statusSub, countText);
-        // Vertical LinearLayout defaults to MATCH_PARENT. A power reading arriving
-        // after the count would then be ellipsized into the old column width.
-        statusTextCol.addView(statusTitle, LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT);
-        statusTextCol.addView(statusSub, LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT);
-        leftZone.addView(statusTextCol);
+        leftZone.addView(statusSub, statusLp);
         addView(leftZone, new LayoutParams(LayoutParams.WRAP_CONTENT, dp(SLOT_H_DP), Gravity.START | Gravity.CENTER_VERTICAL));
 
-        // Center zone: Start + Add + Arrange | Running app icons (Win11 centered icon dock).
+        // Center zone: Add + Arrange | Running app icons (alignment follows user preference).
         centerZone = new LinearLayout(context);
         centerZone.setGravity(Gravity.CENTER_VERTICAL);
         centerZone.setOrientation(LinearLayout.HORIZONTAL);
-
-        startButton = new StartButton(context);
-        startButton.setOnClickListener(v -> actions.onStart());
-        startButton.setOnLongClickListener(v -> { actions.onWorkspaceMenu(); return true; });
-        startButton.setOnContextClickListener(v -> { actions.onWorkspaceMenu(); return true; });
-        centerZone.addView(startButton, marginParams(dp(40), dp(SLOT_H_DP), dp(1)));
 
         addButton = actionButton(WorkbenchIcon.Kind.PLUS, "添加应用", actions::onAdd);
         centerZone.addView(addButton,
@@ -187,6 +179,7 @@ final class DesktopTaskbar extends FrameLayout {
         rightZone.setOrientation(LinearLayout.HORIZONTAL);
 
         trayPill = panelButton(SystemPanel.QUICK_SETTINGS);
+
 
         statusGlyphs = new StatusGlyphs(context);
         trayPill.addView(statusGlyphs, new LinearLayout.LayoutParams(dp(38), dp(20)));
@@ -242,6 +235,9 @@ final class DesktopTaskbar extends FrameLayout {
     void restoreFrom(DesktopTaskbar previous) {
         setVisibility(previous.getVisibility());
         trayActive = previous.trayActive;
+        alignLeft = previous.alignLeft;
+        statusOptions = previous.statusOptions;
+        networkText = previous.networkText;
         for (int i = 0; i < previous.row.getChildCount(); i++) {
             TaskSlot task = (TaskSlot) previous.row.getChildAt(i);
             if (task.shortcut != null) {
@@ -256,7 +252,13 @@ final class DesktopTaskbar extends FrameLayout {
     }
 
     View startAnchor() {
-        return startButton;
+        return leftZone;
+    }
+
+    void setAlignment(boolean alignLeft) {
+        if (this.alignLeft == alignLeft) return;
+        this.alignLeft = alignLeft;
+        requestLayout();
     }
 
     private LinearLayout panelButton(SystemPanel panel) {
@@ -272,11 +274,28 @@ final class DesktopTaskbar extends FrameLayout {
         return button;
     }
 
+
+
+
+
     void setTrayActive(boolean active) {
         if (trayActive == active) return;
         trayActive = active;
         if (active && isAttachedToWindow()) registerTrayMonitors();
         else unregisterTrayMonitors();
+    }
+
+    void setStatusOptions(DesktopStatusPreferences.Options options) {
+        if (options == null || statusOptions == options) return;
+        statusOptions = options;
+        rebuildStatus();
+    }
+
+    void setNetworkSpeed(String speed) {
+        String safe = speed == null ? "" : speed;
+        if (safe.equals(networkText)) return;
+        networkText = safe;
+        rebuildStatus();
     }
 
     void updateStatus(int totalWindows, int visibleWindows, String powerSummary) {
@@ -288,13 +307,18 @@ final class DesktopTaskbar extends FrameLayout {
         lastStatusTotal = totalWindows;
         lastStatusVisible = visibleWindows;
         lastStatusPower = safePower;
-        countText = totalWindows <= 0 ? "桌面就绪"
-                : visibleWindows == 0 ? totalWindows + " 窗已最小化"
-                : visibleWindows + " 窗可见";
-        fullText = safePower.isEmpty() ? countText : countText + " · " + safePower;
-        countWidth = textWidth(statusSub, countText);
-        fullWidth = textWidth(statusSub, fullText);
-        leftZone.setContentDescription("PC 模式，" + fullText + "，点击打开菜单");
+        rebuildStatus();
+    }
+
+    private void rebuildStatus() {
+        countText = lastStatusTotal <= 0 ? "桌面就绪"
+                : lastStatusVisible == 0 ? lastStatusTotal + " 窗已最小化"
+                : lastStatusVisible + " 窗可见";
+        fullText = DesktopStatusPreferences.compose(statusOptions, countText,
+                lastStatusPower == null ? "" : lastStatusPower, networkText);
+        countWidth = fullWidth = textWidth(statusSub, fullText);
+        leftZone.setContentDescription("开始菜单，"
+                + (fullText.isEmpty() ? "桌面就绪" : fullText) + "，点击打开");
         requestLayout();
     }
 
@@ -409,7 +433,6 @@ final class DesktopTaskbar extends FrameLayout {
         row.requestLayout();
         revealPending = true;
         int width = dp(compact ? DesktopTaskbarLayout.COMPACT_BUTTON_DP : ACTION_W_DP);
-        startButton.getLayoutParams().width = compact ? width : dp(40);
         addButton.getLayoutParams().width = arrangeButton.getLayoutParams().width = width;
         int pad = dp(compact ? 5 : 9);
         addButton.setPadding(pad, dp(9), pad, dp(9));
@@ -421,29 +444,28 @@ final class DesktopTaskbar extends FrameLayout {
     @Override protected void onMeasure(int widthSpec, int heightSpec) {
         int totalW = MeasureSpec.getSize(widthSpec);
         int totalH = MeasureSpec.getSize(heightSpec);
+        float density = getResources().getDisplayMetrics().density;
         int padX = dp(6);
         int slotH = Math.min(totalH, dp(SLOT_H_DP));
         int slotHSpec = MeasureSpec.makeMeasureSpec(slotH, MeasureSpec.EXACTLY);
         int iconCount = row.getChildCount();
-        int fixedControlsW = dp(40) + 2 * dp(ACTION_W_DP) + 6 * dp(1)
-                + (iconCount == 0 ? 0 : Math.max(1, dp(1)) + 2 * dp(4));
+        int fixedControlsW = DesktopTaskbarLayout.fixedControls(density, ACTION_W_DP, false, iconCount);
         int taskSlotW = dp(SLOT_W_DP) + 2 * dp(2);
         int margins = 2 * (padX + dp(4));
         int firstTask = iconCount == 0 ? 0 : taskSlotW;
         // Reserve both system buttons and the desktop sliver before measuring optional text.
-        int trayMinimum = dp(38) + dp(3) + dp(ACTION_W_DP) + dp(2) + dp(12);
+        int trayMinimum = DesktopTaskbarLayout.trayMinimum(density, ACTION_W_DP, false);
         int trayBudget = DesktopTaskbarLayout.trayBudget(totalW, margins, fixedControlsW, firstTask);
-        setCompactControls(trayBudget < trayMinimum + 2 * dp(7));
+        setCompactControls(trayBudget < trayMinimum);
         if (compactControls) {
             taskSlotW = dp(DesktopTaskbarLayout.COMPACT_TASK_DP) + 2 * dp(2);
             firstTask = iconCount == 0 ? 0 : taskSlotW;
             padX = dp(2);
             margins = 2 * padX + dp(4);
-            fixedControlsW = 3 * dp(DesktopTaskbarLayout.COMPACT_BUTTON_DP) + 6 * dp(1);
+            fixedControlsW = DesktopTaskbarLayout.fixedControls(density, ACTION_W_DP, true, iconCount);
+            trayMinimum = DesktopTaskbarLayout.trayMinimum(density, ACTION_W_DP, true);
             trayBudget = Math.max(trayMinimum,
                     DesktopTaskbarLayout.trayBudget(totalW, margins, fixedControlsW, firstTask));
-        } else {
-            trayMinimum += 2 * dp(7);
         }
         separator.setVisibility(!compactControls && iconCount > 0 ? VISIBLE : GONE);
         boolean wideClock = totalW >= dp(400);
@@ -467,9 +489,9 @@ final class DesktopTaskbar extends FrameLayout {
 
         int leftBudget = DesktopTaskbarLayout.leftBudget(totalW, rightW, margins,
                 fixedControlsW, taskSlotW, iconCount);
-        int textBudget = leftBudget - 2 * dp(8) - dp(6) - dp(7);
-        DesktopTaskbarLayout.Status status = DesktopTaskbarLayout.status(textBudget, slotH - dp(4),
-                titleWidth, statusTitle.getLineHeight(), statusSub.getLineHeight(), countWidth, fullWidth);
+        int textBudget = leftBudget - 2 * dp(6);
+        DesktopTaskbarLayout.Status status = DesktopTaskbarLayout.status(textBudget, slotH - dp(2),
+                miniLogoW, miniLogoH, statusSub.getLineHeight(), fullWidth, !fullText.isEmpty());
         boolean showLeft = status != DesktopTaskbarLayout.Status.HIDDEN;
         leftZone.setVisibility(showLeft ? VISIBLE : GONE);
         int leftW = 0;
@@ -486,10 +508,10 @@ final class DesktopTaskbar extends FrameLayout {
         int fullBudget = totalW - leftW - rightW - margins;
         int centerMax = Math.max(0, fullBudget);
 
-        // Keep centerZone truly centered when space permits; yield cleanly if many apps are open.
+        // Keep centerZone truly centered only when the user chose CENTER; yield cleanly if crowded.
         int desiredIconsW = iconCount * taskSlotW;
         int desiredCenterW = fixedControlsW + desiredIconsW;
-        int centerBudget = desiredCenterW <= centeredBudget ? Math.max(0, centeredBudget) : centerMax;
+        int centerBudget = alignLeft || desiredCenterW > centeredBudget ? centerMax : Math.max(0, centeredBudget);
 
         int scrollMaxW = Math.max(0, centerBudget - fixedControlsW);
         scroll.getLayoutParams().width = Math.min(desiredIconsW, scrollMaxW);
@@ -516,10 +538,7 @@ final class DesktopTaskbar extends FrameLayout {
         rightZone.layout(rightStart, childTop, w - padX, childTop + slotH);
 
         int cw = centerZone.getMeasuredWidth();
-        int idealLeft = (w - cw) / 2;
-        int minLeft = leftEnd;
-        int maxLeft = Math.max(minLeft, rightStart - dp(4) - cw);
-        int centerLeft = Math.max(minLeft, Math.min(idealLeft, maxLeft));
+        int centerLeft = DesktopTaskbarLayout.centerLeft(alignLeft, w, leftEnd, rightStart, cw, dp(4));
         centerZone.layout(centerLeft, childTop, centerLeft + cw, childTop + slotH);
 
         if (changed || revealPending) revealActive();
@@ -665,26 +684,27 @@ final class DesktopTaskbar extends FrameLayout {
         return WorkbenchUi.dp(getContext(), value);
     }
 
-    /** Windows 11 four-pane luminous blue Start button. */
-    private final class StartButton extends View {
+    /** Compact Windows four-pane glyph above the status line, the single Start entry. */
+    private final class MiniStartGlyph extends View {
         private final Paint logoPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private LinearGradient shader;
         private int shaderSize = -1;
 
-        StartButton(Context context) {
+        MiniStartGlyph(Context context) {
             super(context);
             setBackground(WorkbenchUi.touch(context, 0, 7));
             setFocusable(true);
             setContentDescription("开始菜单");
             setTooltipText("开始 · 长按打开工作台菜单");
+            setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
         }
 
         @Override protected void onDraw(Canvas canvas) {
             super.onDraw(canvas);
-            float side = dp(17);
-            float gap = dp(1.8f);
+            float side = Math.min(dp(15), Math.min(getWidth(), getHeight()));
+            float gap = Math.max(1f, side * .11f);
             float tile = (side - gap) * .5f;
-            float r = dp(1.8f);
+            float r = Math.max(.6f, side * .1f);
             float left = (getWidth() - side) * .5f;
             float top = (getHeight() - side) * .5f;
             int sizeKey = Math.round(side);

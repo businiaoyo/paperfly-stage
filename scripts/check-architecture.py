@@ -26,7 +26,7 @@ pure_java = {
     'RailLazyLoadPolicy.java', 'CardSession.java', 'PaneLayout.java', 'WindowLoadQueue.java',
     'ScreenOnPolicy.java', 'HomeLayout.java', 'RailRadialMenuLayout.java',
     'WindowCanvasPolicy.java', 'ImeCanvasCompat.java', 'TaskHandoff.java',
-    'TaskTerminationPolicy.java', 'TaskRestore.java', 'EntryRoute.java', 'AdbEndpointIdentity.java',
+    'TaskTerminationPolicy.java', 'DesktopTaskbarAlignment.java', 'DesktopTaskbarLayout.java', 'DesktopStatusPreferences.java', 'TaskRestore.java', 'EntryRoute.java', 'AdbEndpointIdentity.java',
     'AdbEndpointCatalog.java', 'AdbPrerequisites.java', 'RootActivationPolicy.java',
     'DockModel.java', 'MultitouchGesture.java', 'BridgeSource.java', 'ShizukuAccess.java',
     'InputFocusGate.java', 'LiveKeyCoordinator.java', 'LiveLaunchPolicy.java', 'AppLockPolicy.java',
@@ -78,6 +78,18 @@ if 'android:name=".LauncherActivity"' in manifest:
 stage_activity = re.search(r'<activity\s+android:name="\.StageActivity"[^>]*', manifest)
 if stage_activity is None or 'android:launchMode="singleTask"' not in stage_activity.group(0) or 'android:taskAffinity=".stage"' not in stage_activity.group(0):
     errors.append('AndroidManifest.xml: StageActivity must stay in its own singleTask affinity for warm recovery')
+
+# Taskbar alignment is a persisted preference; the status line is composed by a pure policy.
+taskbar_code = re.sub(r'/\*.*?\*/', '', sources.get(Path('DesktopTaskbar.java'), ''), flags=re.DOTALL)
+taskbar_code = re.sub(r'//.*', '', taskbar_code)
+if 'DesktopTaskbarLayout.centerLeft' not in taskbar_code or 'DesktopTaskbarLayout.fixedControls' not in taskbar_code:
+    errors.append('DesktopTaskbar.java: icon alignment must use DesktopTaskbarLayout.centerLeft and shared size formulas')
+if 'DesktopTaskbarAlignment.isLeft' not in (root / 'DesktopModeController.java').read_text():
+    errors.append('DesktopModeController.java: taskbar alignment preference must be applied via DesktopTaskbarAlignment.isLeft')
+if 'DesktopStatusPreferences.compose' not in taskbar_code:
+    errors.append('DesktopTaskbar.java: left status text must compose through DesktopStatusPreferences')
+if 'TrafficStats.getTotal' in taskbar_code:
+    errors.append('DesktopTaskbar.java: draw/layout hot path must not read network counters')
 
 from public_hygiene import check_repo as check_public_hygiene
 errors.extend(check_public_hygiene(Path(__file__).resolve().parents[1]))

@@ -397,6 +397,10 @@ public final class StageActivity extends Activity {
     private int memoryGeneration;
     private final MemorySamplingPolicy memorySampling=new MemorySamplingPolicy();
     private final Runnable memoryTick=this::sampleMemory;
+    private String desktopTaskbarAlignment=DesktopTaskbarAlignment.CENTER_NAME;
+    private DesktopStatusPreferences.Options desktopStatusOptions=DesktopStatusPreferences.Options.DEFAULT;
+    private long lastStatusRx=-1,lastStatusTx=-1,lastStatusNetworkAt=0;
+    private final Runnable statusNetworkTick=this::sampleStatusNetwork;
     private final PowerMonitorPolicy powerMonitor=new PowerMonitorPolicy();
     private final Runnable powerTick=this::samplePower;
     private boolean powerSampling,powerOverlayEnabled;
@@ -4552,12 +4556,86 @@ public final class StageActivity extends Activity {
     private void showDesktopSettings(){
         if(!desktopMode()||ending||paused||switchingDefinition||activeDialog!=null)return;
         setFloatingControlsVisible(false);
-        WorkbenchDialog menu=new WorkbenchDialog(this,"排列窗口","仅作用于未最小化的窗口",300);
+        WorkbenchDialog menu=new WorkbenchDialog(this,"排列窗口","仅作用于未最小化的窗口",380).panelSurface();
         menu.row(WorkbenchIcon.Kind.LAYOUT_GRID,"平铺窗口","并排显示，互不遮挡",false,false,()->arrangeDesktop(true));
         menu.row(WorkbenchIcon.Kind.PC_DESKTOP,"层叠窗口","恢复默认尺寸，依次错开",false,false,()->arrangeDesktop(false));
         menu.row(WorkbenchIcon.Kind.REFRESH,"重载画面","按当前窗口大小重新适配，保留布局",false,false,this::reloadDesktop);
         menu.row(WorkbenchIcon.Kind.APPEARANCE,"桌面设置","快捷方式、图标与标题栏",true,false,this::showDesktopAppearance);
+        menu.row(WorkbenchIcon.Kind.DOCK,"任务栏图标对齐",DesktopTaskbarAlignment.label(desktopTaskbarAlignment),true,false,this::showDesktopTaskbarAlignmentPicker);
+        menu.row(WorkbenchIcon.Kind.LIVE,"任务栏状态显示",desktopStatusOptions.summary(),true,false,this::showDesktopStatusMenu);
         showWorkbenchDialog(menu);
+    }
+    private void showDesktopTaskbarAlignmentPicker(){
+        if(!desktopMode()||ending||paused||switchingDefinition||activeDialog!=null)return;
+        WorkbenchDialog dialog=new WorkbenchDialog(this,"任务栏图标对齐","选择 PC 桌面任务栏按钮的对齐方式",360).panelSurface();
+        LinearLayout group=dialog.settingsGroup("对齐方式","任务栏");
+        String[] names={DesktopTaskbarAlignment.CENTER_NAME,DesktopTaskbarAlignment.LEFT_NAME};
+        String[] titles={"居中","靠左"};
+        String[] details={"与 Windows 11 默认一致，图标组位于任务栏中央","图标组紧接左侧开始图标，向右排列"};
+        for(int i=0;i<names.length;i++){
+            final String name=names[i];
+            boolean chosen=name.equals(desktopTaskbarAlignment);
+            dialog.settingsRow(group,chosen?WorkbenchIcon.Kind.CHECK:WorkbenchIcon.Kind.DOCK,
+                    titles[i],details[i],chosen?"当前生效":null,chosen,false,i+1<names.length,true,
+                    ()->{setDesktopTaskbarAlignment(name);showDesktopSettings();});
+        }
+        dialog.action("返回排列窗口",false,()->dialog.runAfterDismiss(this::showDesktopSettings));
+        showWorkbenchDialog(dialog);
+    }
+    private void setDesktopTaskbarAlignment(String alignment){
+        desktopTaskbarAlignment=DesktopTaskbarAlignment.CENTER_NAME.equals(alignment)
+                ? DesktopTaskbarAlignment.CENTER_NAME : DesktopTaskbarAlignment.LEFT_NAME;
+        getSharedPreferences("workspace",MODE_PRIVATE).edit().putString(DesktopTaskbarAlignment.PREF_KEY,desktopTaskbarAlignment).apply();
+        if(desktopController!=null)desktopController.setTaskbarAlignment(DesktopTaskbarAlignment.isLeft(desktopTaskbarAlignment));
+        notice("任务栏图标对齐已设为："+DesktopTaskbarAlignment.label(desktopTaskbarAlignment));
+    }
+    private void showDesktopStatusMenu(){
+        if(!desktopMode()||ending||paused||switchingDefinition||activeDialog!=null)return;
+        WorkbenchDialog dialog=new WorkbenchDialog(this,"任务栏状态显示","左下角开始图标旁的文字，按需开关",380).panelSurface();
+        LinearLayout group=dialog.settingsGroup("显示内容","拨动即时生效，全部关闭时仅保留微软图标");
+        String[] titles={"桌面就绪 / 窗口数","实时功耗与温度","实时网速"};
+        String[] details={"显示桌面就绪或当前可见窗口数量","显示整机功耗与电池温度","显示实时上行 / 下行速率"};
+        boolean[] current={desktopStatusOptions.showReady,desktopStatusOptions.showPower,desktopStatusOptions.showNetwork};
+        for(int i=0;i<3;i++){
+            final int index=i;
+            dialog.switchRowLive(group,WorkbenchIcon.Kind.LIVE,titles[i],details[i],
+                    current[i],i<2,on->setDesktopStatusOption(index,on));
+        }
+        dialog.action("返回排列窗口",false,()->dialog.runAfterDismiss(this::showDesktopSettings));
+        showWorkbenchDialog(dialog);
+    }
+    private void setDesktopStatusOption(int index,boolean enabled){
+        desktopStatusOptions=desktopStatusOptions.with(index,enabled);
+        getSharedPreferences("workspace",MODE_PRIVATE).edit()
+                .putString(DesktopStatusPreferences.PREF_KEY,DesktopStatusPreferences.encode(desktopStatusOptions)).apply();
+        if(desktopController!=null)desktopController.setStatusOptions(desktopStatusOptions);
+        syncStatusNetworkTick();
+    }
+    private void syncStatusNetworkTick(){
+        main.removeCallbacks(statusNetworkTick);
+        if(desktopMode()&&!paused&&desktopStatusOptions.showNetwork){
+            main.postDelayed(statusNetworkTick,1000);
+        }else if(desktopController!=null){
+            desktopController.setNetworkSpeed("");
+            lastStatusRx=lastStatusTx=-1;lastStatusNetworkAt=0;
+        }
+    }
+    private void sampleStatusNetwork(){
+        if(!desktopMode()||paused||!desktopStatusOptions.showNetwork)return;
+        long rx=android.net.TrafficStats.getTotalRxBytes();
+        long tx=android.net.TrafficStats.getTotalTxBytes();
+        long now=SystemClock.uptimeMillis();
+        String speed="";
+        if(lastStatusNetworkAt>0&&now>lastStatusNetworkAt
+                &&rx>=0&&lastStatusRx>=0&&tx>=0&&lastStatusTx>=0){
+            float seconds=(now-lastStatusNetworkAt)/1000f;
+            speed=DesktopStatusPreferences.formatSpeed(
+                    Math.max(0f,(rx-lastStatusRx)/1024f/seconds),
+                    Math.max(0f,(tx-lastStatusTx)/1024f/seconds));
+        }
+        lastStatusRx=rx;lastStatusTx=tx;lastStatusNetworkAt=now;
+        if(desktopController!=null)desktopController.setNetworkSpeed(speed);
+        main.postDelayed(statusNetworkTick,2000);
     }
     private void probeDesktopRefresh(IWorkbenchService remote){
         if(refreshProbeRunning)return;
@@ -9869,6 +9947,7 @@ public final class StageActivity extends Activity {
         if(notificationSettings!=null)notificationSettings.refresh();
         if(presentation.immersive()||gestureBarHidden)syncSystemBars();
         if(desktopMode()&&desktopController!=null)desktopController.setTrayActive(true);
+        syncStatusNetworkTick();
         if(externalDisplay!=null)externalDisplay.setActive(true);
         registerDefaultImeObserver();
         unregisterScreenOffUnlockReceiver();
@@ -14331,6 +14410,14 @@ public final class StageActivity extends Activity {
         Toast.makeText(this,message,Toast.LENGTH_LONG).show();leave();
     }
     private void applyLoadedMenuPreferences(MenuPreferences preferences){
+        android.content.SharedPreferences prefs=getSharedPreferences("workspace",MODE_PRIVATE);
+        desktopTaskbarAlignment=prefs.getString(DesktopTaskbarAlignment.PREF_KEY,DesktopTaskbarAlignment.CENTER_NAME);
+        desktopStatusOptions=DesktopStatusPreferences.fromStored(prefs.getString(DesktopStatusPreferences.PREF_KEY,null));
+        if(desktopController!=null){
+            desktopController.setTaskbarAlignment(DesktopTaskbarAlignment.isLeft(desktopTaskbarAlignment));
+            desktopController.setStatusOptions(desktopStatusOptions);
+        }
+        syncStatusNetworkTick();
         lastQueuedMenuPreferences=preferences;
         windowPreferences=preferences.windows;
         desktopController.configureShortcuts(windowPreferences);
