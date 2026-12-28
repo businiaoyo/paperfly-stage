@@ -7470,6 +7470,11 @@ public final class StageActivity extends Activity {
             case HOME:
                 returnHome();
                 break;
+            case RESTART_WINDOW: {
+                AppWindow target=inputTarget();
+                if(target!=null)restartWindow(target);
+                break;
+            }
         }
     }
     private void showFloatingHubEditor(View anchor){
@@ -7843,6 +7848,7 @@ public final class StageActivity extends Activity {
             public void transferShelf(){if(!ending&&transferController!=null)transferController.showShelf();}
             public void keepScreenOn(){showScreenOnPicker(anchor,()->windowMenu(anchor),"主菜单");}
             public void powerOverlay(){setPowerOverlayEnabled(!powerOverlayEnabled,true);}
+            public void restartWindow(){if(w!=null)StageActivity.this.restartWindow(w);}
             public void dock(){dockSettings(anchor,()->windowMenu(anchor),"主菜单");}public void shortcuts(){showShortcuts(anchor,()->windowMenu(anchor),"主菜单");}
             public boolean hasExternalDisplay(){return externalPresenter!=null&&externalPresenter.connected();}
             public void externalDisplay(){showExternalDisplaySettings(false,anchor,()->windowMenu(anchor));}
@@ -13242,6 +13248,8 @@ public final class StageActivity extends Activity {
                         ()->withDockWindow(item.id,this::newInstance)));
                 if(card.apps.size()>1)actions.add(new DockPopover.Action(WorkbenchIcon.Kind.SPLIT,"移出分屏组",false,
                         ()->withDockWindow(item.id,window->{if(slots.detach(window.id))groupChanged();})));
+                actions.add(new DockPopover.Action(WorkbenchIcon.Kind.REFRESH,"重启窗口",false,
+                        ()->withDockWindow(item.id,this::restartWindow)));
                 actions.add(new DockPopover.Action(WorkbenchIcon.Kind.CLOSE,"关闭此窗口",true,
                         ()->withDockWindow(item.id,this::remove)));
             }
@@ -14031,13 +14039,22 @@ public final class StageActivity extends Activity {
     }
     private void retryWindow(AppWindow w){retryWindow(w,true,false);}
     private void retryWindow(AppWindow w,boolean prioritize){retryWindow(w,prioritize,false);}
+    /** Restart reuses the failed-window path on a healthy window: release the live display first. */
+    private void restartWindow(AppWindow w){
+        if(ending||w.removed||w.retrying)return;
+        w.cancelTouch();
+        retryWindow(w,true,true,true);
+    }
     private void retryWindow(AppWindow w,boolean prioritize,boolean allowDestructiveFallback){
+        retryWindow(w,prioritize,allowDestructiveFallback,false);
+    }
+    private void retryWindow(AppWindow w,boolean prioritize,boolean allowDestructiveFallback,boolean restart){
         if(ending||w.removed||w.activeSurface==null||w.retrying||!w.available||w.returningToSystem||w.returnAfterOpen)return;
         int displayToClose=w.display>=0?w.display:w.pendingCloseDisplay;
-        if(w.failed&&displayToClose>=0&&service!=null){
+        if((w.failed||restart)&&displayToClose>=0&&service!=null){
             w.retrying=true;
             WorkbenchNotificationListener.prune(this);
-            boolean nonDestructive=w.emptyReleaseOnly;
+            boolean nonDestructive=!restart&&w.emptyReleaseOnly;
             IWorkbenchService remote=service;
             int display=displayToClose;
             worker.execute(()->{
