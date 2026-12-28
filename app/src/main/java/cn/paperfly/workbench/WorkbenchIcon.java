@@ -13,7 +13,7 @@ final class WorkbenchIcon extends Drawable {
         REMOVE, EXIT, PLUS, CHECK, NEXT, SAVE, RENAME, SHORTCUT, TRASH, IMAGE, MENU, SWITCH_MODE, MULTITASK, LAYOUT_GRID,
         FREEFORM_WINDOWS, OPEN_CANVAS, ONE_STEP, SPATIAL_CANVAS, PC_DESKTOP, CLIPBOARD, CROP_CAPTURE, SHARE, PIN, PASTE, SWAP_SIDE, COLLAPSE,
         FOLDER, SEARCH, SORT, CHEVRON_DOWN, LIVE, DOCK, KEYBOARD, RESIZE, SCREEN_ON, SIDEBAR, PHYSICAL_SCREEN,
-        RAIL_TOP, RAIL_BOTTOM, RAIL_LEFT, RAIL_RIGHT, RAIL_HIDE, RAIL_TILTED, RAIL_FLAT, DISPLAY, SLIDERS, CORNER_EXPAND, ENLARGE, STAR, STAR_FILLED, LOCK, UNLOCK, RESET, LOCATION, CHEVRON_UP, BELL, REFRESH }
+        RAIL_TOP, RAIL_BOTTOM, RAIL_LEFT, RAIL_RIGHT, RAIL_HIDE, RAIL_TILTED, RAIL_FLAT, DISPLAY, SLIDERS, CORNER_EXPAND, ENLARGE, STAR, STAR_FILLED, LOCK, UNLOCK, RESET, LOCATION, CHEVRON_UP, BELL, REFRESH, BLUETOOTH, MOUSE, STYLUS, BLUETOOTH_KEYBOARD }
     private static final float[] EXPAND_ARROWS = {
         13.5f,10.5f,17,7,  13.5f,7,17,7,  17,7,17,10.5f,
         10.5f,13.5f,7,17,  7,13.5f,7,17,  7,17,10.5f,17
@@ -60,6 +60,45 @@ final class WorkbenchIcon extends Drawable {
             case REFRESH:
                 canvas.drawArc(4,4,20,20,22,300,false,paint);
                 line(canvas,18.5f,2.8f,18.5f,7.2f,14.1f,7.2f);
+                break;
+            case BLUETOOTH:
+                canvas.drawLine(12,3.5f,12,20.5f,paint);
+                line(canvas,7,8,12,3.5f,12,20.5f,7,16);
+                canvas.drawLine(7,8,17,16,paint);
+                canvas.drawLine(7,16,17,8,paint);
+                break;
+            case MOUSE:
+                canvas.drawRoundRect(6,3,18,21,6,6,paint);
+                canvas.drawLine(12,3,12,9.5f,paint);
+                canvas.drawRoundRect(11,5.5f,13,9f,1,1,paint);
+                break;
+            case STYLUS:
+                path.rewind();
+                path.moveTo(4.2f,19.8f);
+                path.lineTo(16.4f,7.6f);
+                path.lineTo(19.8f,4.2f);
+                path.lineTo(20.2f,7.4f);
+                path.lineTo(7.4f,20.2f);
+                path.close();
+                canvas.drawPath(path,paint);
+                canvas.drawLine(4.2f,19.8f,7.4f,20.2f,paint);
+                canvas.drawLine(12.6f,11.4f,14.6f,13.4f,paint);
+                break;
+            case BLUETOOTH_KEYBOARD:
+                canvas.drawRoundRect(2.5f,4.5f,19.5f,15.5f,2.2f,2.2f,paint);
+                canvas.drawLine(5.8f,11.7f,14.8f,11.7f,paint);
+                paint.setStyle(Paint.Style.FILL);
+                for(float x=6;x<=14.4f;x+=2.8f)canvas.drawCircle(x,8.6f,0.9f,paint);
+                paint.setStyle(Paint.Style.STROKE);
+                // Compact Bluetooth rune at the lower-right corner
+                float btScale=.48f;
+                canvas.save();
+                canvas.translate(14.2f,12.6f);canvas.scale(btScale,btScale);
+                canvas.drawLine(12,3.5f,12,20.5f,paint);
+                line(canvas,7,8,12,3.5f,12,20.5f,7,16);
+                canvas.drawLine(7,8,17,16,paint);
+                canvas.drawLine(7,16,17,8,paint);
+                canvas.restore();
                 break;
             case MORE: paint.setStyle(Paint.Style.FILL);for(int x=6;x<=18;x+=6)canvas.drawCircle(x,12,1.6f,paint);break;
             case MENU: canvas.drawLine(4,7,20,7,paint);canvas.drawLine(4,12,16.5f,12,paint);canvas.drawLine(4,17,20,17,paint);break;

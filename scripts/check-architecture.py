@@ -26,7 +26,7 @@ pure_java = {
     'RailLazyLoadPolicy.java', 'CardSession.java', 'PaneLayout.java', 'WindowLoadQueue.java',
     'ScreenOnPolicy.java', 'HomeLayout.java', 'RailRadialMenuLayout.java',
     'WindowCanvasPolicy.java', 'ImeCanvasCompat.java', 'TaskHandoff.java',
-    'TaskTerminationPolicy.java', 'TaskRestore.java', 'EntryRoute.java', 'AdbEndpointIdentity.java',
+    'TaskTerminationPolicy.java', 'DesktopTrayMenu.java', 'DesktopDeviceInventory.java', 'TaskRestore.java', 'EntryRoute.java', 'AdbEndpointIdentity.java',
     'AdbEndpointCatalog.java', 'AdbPrerequisites.java', 'RootActivationPolicy.java',
     'DockModel.java', 'MultitouchGesture.java', 'BridgeSource.java', 'ShizukuAccess.java',
     'InputFocusGate.java', 'LiveKeyCoordinator.java', 'LiveLaunchPolicy.java', 'AppLockPolicy.java',
@@ -78,6 +78,33 @@ if 'android:name=".LauncherActivity"' in manifest:
 stage_activity = re.search(r'<activity\s+android:name="\.StageActivity"[^>]*', manifest)
 if stage_activity is None or 'android:launchMode="singleTask"' not in stage_activity.group(0) or 'android:taskAffinity=".stage"' not in stage_activity.group(0):
     errors.append('AndroidManifest.xml: StageActivity must stay in its own singleTask affinity for warm recovery')
+
+if 'android.permission.BLUETOOTH_CONNECT' not in manifest:
+    errors.append('AndroidManifest.xml: BLUETOOTH_CONNECT must be declared for PC tray device discovery')
+tray_devices_code = sources.get(Path('DesktopTrayDevices.java'), '')
+pencil_code = sources.get(Path('DesktopPencilBattery.java'), '')
+if 'checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT)' not in tray_devices_code or 'permissionMissing' not in tray_devices_code:
+    errors.append('DesktopTrayDevices.java: query() must gate on BLUETOOTH_CONNECT and expose permissionMissing')
+if not re.search(r'isConnected\s*\?\s*batteryLevel\(', tray_devices_code):
+    errors.append('DesktopTrayDevices.java: battery and on-demand GATT must only run for connected devices')
+if 'BATTERY_LEVEL_METHOD' not in tray_devices_code or 'class.getMethod("getBatteryLevel")' not in tray_devices_code:
+    errors.append('DesktopTrayDevices.java: hidden getBatteryLevel reflection must be cached once per process')
+if 'checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT)' not in pencil_code or 'MISS_CACHE_MS' not in pencil_code:
+    errors.append('DesktopPencilBattery.java: GATT read must gate on BLUETOOTH_CONNECT and back off failed reads')
+perm_method = re.search(r'onRequestPermissionsResult\(int requestCode,String\[\] permissions,int\[\] grantResults\)\{.*?\n    \}', stage_text, re.DOTALL)
+if perm_method is None or 'REQUEST_DESKTOP_BLUETOOTH' not in perm_method.group(0) or 'if(!granted)' not in perm_method.group(0):
+    errors.append('StageActivity.java: BLUETOOTH_CONNECT denial must be handled explicitly')
+tray_menu_method = re.search(r'private void showDesktopTrayMenu\(.*?\n    \}', stage_text, re.DOTALL)
+if (tray_menu_method is None or 'refreshDesktopTrayDevices()' not in tray_menu_method.group(0)
+        or 'snapshot.devices' in tray_menu_method.group(0).split('pendingGatt')[-1]):
+    errors.append('StageActivity.java: GATT callback must re-read live state instead of writing back a stale snapshot')
+tray_popover = sources.get(Path('DesktopTrayPopover.java'), '')
+if 'ACTION_DOWN' not in tray_popover or 'updateBattery' not in tray_popover:
+    errors.append('DesktopTrayPopover.java: dismiss on ACTION_DOWN and support in-place battery updates')
+taskbar_code = re.sub(r'/\*.*?\*/', '', sources.get(Path('DesktopTaskbar.java'), ''), flags=re.DOTALL)
+for token in ('DesktopTrayDevices.query(', 'connectGatt(', 'getBondedDevices('):
+    if token in taskbar_code:
+        errors.append('DesktopTaskbar.java: draw/layout hot path must not perform ' + token)
 
 from public_hygiene import check_repo as check_public_hygiene
 errors.extend(check_public_hygiene(Path(__file__).resolve().parents[1]))

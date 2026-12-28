@@ -73,6 +73,7 @@ final class DesktopModeController implements StageModeController {
         default void taskbarSelect(String id) { select(id); }
         default void taskMenu(String id, StageDock.Item shortcut, View anchor) {}
         default void openShortcut(StageDock.Item shortcut) {}
+        default void trayMenu(DesktopTrayMenu.Kind kind, View anchor) {}
         default void showDesktop() {}
         void openSystemPanel(PanelRequest request);
     }
@@ -137,6 +138,7 @@ final class DesktopModeController implements StageModeController {
         Context context = scene.getContext().createConfigurationContext(override);
         DesktopTaskbar previous = bar;
         bar = new DesktopTaskbar(context, new DesktopTaskbar.Actions() {
+            @Override public void onTrayMenu(DesktopTrayMenu.Kind kind, View anchor) { host.trayMenu(kind, anchor); }
             @Override public void onStart() { host.startMenu(); }
             @Override public void onWorkspaceMenu() { host.workspaceMenu(); }
             @Override public void onAdd() { host.add(); }
@@ -262,6 +264,10 @@ final class DesktopModeController implements StageModeController {
         return true;
     }
 
+
+    void setTrayDeviceState(boolean bluetoothEnabled, int battery, DesktopDeviceInventory.TrayIcon icon) {
+        if (bar != null) bar.setTrayDeviceState(bluetoothEnabled, battery, icon);
+    }
     void cancel() {
         // Rotation invalidates queued work, but cannot dismiss a panel already sent to SystemUI.
         if (panelRequest != null && panelRequest.claim()) panelRequest = null;

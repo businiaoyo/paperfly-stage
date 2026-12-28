@@ -397,6 +397,9 @@ public final class StageActivity extends Activity {
     private int memoryGeneration;
     private final MemorySamplingPolicy memorySampling=new MemorySamplingPolicy();
     private final Runnable memoryTick=this::sampleMemory;
+    private static final int REQUEST_DESKTOP_BLUETOOTH=19271;
+    private DesktopTrayPopover desktopTrayPopover;
+    private DesktopPencilBattery desktopPencilBattery;
     private final PowerMonitorPolicy powerMonitor=new PowerMonitorPolicy();
     private final Runnable powerTick=this::samplePower;
     private boolean powerSampling,powerOverlayEnabled;
@@ -1102,6 +1105,18 @@ public final class StageActivity extends Activity {
             }
         });
         registerModeController(desktopController);
+        desktopPencilBattery=new DesktopPencilBattery();
+        desktopTrayPopover=new DesktopTrayPopover(scene.getContext(),new DesktopTrayPopover.Actions(){
+            @Override public void onToggleBluetooth(){toggleDesktopBluetooth();}
+            @Override public void onOpenBluetoothSettings(){
+                try{startActivity(new android.content.Intent(android.provider.Settings.ACTION_BLUETOOTH_SETTINGS));}
+                catch(Exception ignored){notice("无法打开系统蓝牙设置");}
+            }
+            @Override public void onRequestPermission(){
+                requestPermissions(new String[]{android.Manifest.permission.BLUETOOTH_CONNECT},REQUEST_DESKTOP_BLUETOOTH);
+            }
+        });
+        scene.addView(desktopTrayPopover,new FrameLayout.LayoutParams(-1,-1));
         parallelEdgeGesture=new ParallelEdgeGesture(scene,()->setFloatingControlsVisible(true),this::previewParallelEdge);
         scene.setOnApplyWindowInsetsListener((v,insets)->{
             if(gestureBarHidden!=backdropHost.underGestureBar())syncSystemBars();
@@ -4558,6 +4573,58 @@ public final class StageActivity extends Activity {
         menu.row(WorkbenchIcon.Kind.REFRESH,"重载画面","按当前窗口大小重新适配，保留布局",false,false,this::reloadDesktop);
         menu.row(WorkbenchIcon.Kind.APPEARANCE,"桌面设置","快捷方式、图标与标题栏",true,false,this::showDesktopAppearance);
         showWorkbenchDialog(menu);
+    }
+    private void showDesktopTrayMenu(DesktopTrayMenu.Kind kind,View anchor){
+        if(!desktopMode()||ending||paused||switchingDefinition||desktopTrayPopover==null||anchor==null||scene==null)return;
+        desktopTrayPopover.dismiss();
+        worker.execute(()->{
+            DesktopTrayDevices.Snapshot snapshot=DesktopTrayDevices.query(this);
+            main.post(()->{
+                if(ending||paused||!desktopMode()||desktopTrayPopover==null||scene==null)return;
+                desktopController.setTrayDeviceState(snapshot.enabled,
+                        DesktopDeviceInventory.connectedBattery(snapshot.devices),
+                        DesktopDeviceInventory.trayIcon(snapshot.enabled, snapshot.devices));
+                int[] a=new int[2],s=new int[2];
+                anchor.getLocationInWindow(a);
+                scene.getLocationInWindow(s);
+                desktopTrayPopover.show(kind,snapshot,a[0]-s[0],a[1]-s[1],scene.getWidth(),scene.getHeight());
+                for(String address:snapshot.pendingGatt){
+                    desktopPencilBattery.read(this,address,(addr,level)->{
+                        if(ending||paused||!desktopMode()||desktopTrayPopover==null)return;
+                        desktopTrayPopover.updateBattery(addr,level);
+                        // The captured snapshot is already stale by the time the GATT read
+                        // finishes; re-read live Bluetooth state instead of writing it back.
+                        refreshDesktopTrayDevices();
+                    });
+                }
+            });
+        });
+    }
+    private void refreshDesktopTrayDevices(){
+        worker.execute(()->{
+            DesktopTrayDevices.Snapshot snapshot=DesktopTrayDevices.query(this);
+            main.post(()->{
+                if(ending||desktopController==null)return;
+                desktopController.setTrayDeviceState(snapshot.enabled,
+                        DesktopDeviceInventory.connectedBattery(snapshot.devices),
+                        DesktopDeviceInventory.trayIcon(snapshot.enabled, snapshot.devices));
+            });
+        });
+    }
+    private void toggleDesktopBluetooth(){
+        if(checkSelfPermission(android.Manifest.permission.BLUETOOTH_CONNECT)
+                !=android.content.pm.PackageManager.PERMISSION_GRANTED){
+            requestPermissions(new String[]{android.Manifest.permission.BLUETOOTH_CONNECT},REQUEST_DESKTOP_BLUETOOTH);
+            return;
+        }
+        try{
+            android.bluetooth.BluetoothManager bm=getSystemService(android.bluetooth.BluetoothManager.class);
+            android.bluetooth.BluetoothAdapter adapter=bm==null?null:bm.getAdapter();
+            if(adapter==null){notice("设备不支持蓝牙");return;}
+            boolean ok=adapter.isEnabled()?adapter.disable():adapter.enable();
+            if(!ok)notice("系统拒绝切换蓝牙，请到蓝牙设置中操作");
+            else refreshDesktopTrayDevices();
+        }catch(RuntimeException ignored){notice("无法切换蓝牙，请到系统蓝牙设置中操作");}
     }
     private void probeDesktopRefresh(IWorkbenchService remote){
         if(refreshProbeRunning)return;
@@ -9905,6 +9972,15 @@ public final class StageActivity extends Activity {
     @Override public void onRequestPermissionsResult(int requestCode,String[] permissions,int[] grantResults){
         super.onRequestPermissionsResult(requestCode,permissions,grantResults);
         if(requestCode==NotificationSettingsPanel.REQUEST_POST&&notificationSettings!=null)notificationSettings.refresh();
+        if(requestCode==REQUEST_DESKTOP_BLUETOOTH){
+            boolean granted=grantResults.length>0
+                    &&grantResults[0]==android.content.pm.PackageManager.PERMISSION_GRANTED;
+            if(!granted){
+                notice("未授予蓝牙权限，无法读取外设状态");
+                if(desktopTrayPopover!=null)desktopTrayPopover.dismiss();
+            }
+            refreshDesktopTrayDevices();
+        }
     }
     private boolean isDeviceInteractive(){
         android.os.PowerManager pm=getSystemService(android.os.PowerManager.class);
@@ -14331,6 +14407,7 @@ public final class StageActivity extends Activity {
         Toast.makeText(this,message,Toast.LENGTH_LONG).show();leave();
     }
     private void applyLoadedMenuPreferences(MenuPreferences preferences){
+        if(desktopController!=null)refreshDesktopTrayDevices();
         lastQueuedMenuPreferences=preferences;
         windowPreferences=preferences.windows;
         desktopController.configureShortcuts(windowPreferences);
