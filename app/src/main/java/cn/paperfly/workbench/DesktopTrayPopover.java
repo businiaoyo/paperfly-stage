@@ -20,7 +20,8 @@ import java.util.Map;
  */
 final class DesktopTrayPopover extends FrameLayout {
     interface Actions {
-        void onToggleBluetooth();
+        /** Null when this host has no Bluetooth power capability; the row is never rendered. */
+        Runnable toggleBluetooth();
         void onOpenBluetoothSettings();
         void onRequestPermission();
     }
@@ -64,8 +65,11 @@ final class DesktopTrayPopover extends FrameLayout {
         } else if (!snapshot.supported) {
             panel.addView(actionRow(c, "设备不支持蓝牙", "请检查系统蓝牙设置", null));
         } else {
-            panel.addView(actionRow(c, snapshot.enabled ? "关闭蓝牙" : "开启蓝牙",
-                    "快速切换本机蓝牙开关", actions::onToggleBluetooth));
+            Runnable toggle = actions.toggleBluetooth();
+            if (toggle != null) {
+                panel.addView(actionRow(c, snapshot.enabled ? "关闭蓝牙" : "开启蓝牙",
+                        "切换本机蓝牙开关", toggle));
+            }
             List<DesktopDeviceInventory.Device> shown = DesktopDeviceInventory.sort(snapshot.devices);
             if (shown.isEmpty()) {
                 panel.addView(actionRow(c, "暂无设备", "未发现已配对的键盘、鼠标、手写笔或蓝牙设备", null));

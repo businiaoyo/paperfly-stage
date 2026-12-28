@@ -399,6 +399,7 @@ public final class StageActivity extends Activity {
     private final Runnable memoryTick=this::sampleMemory;
     private static final int REQUEST_DESKTOP_BLUETOOTH=19271;
     private DesktopTrayPopover desktopTrayPopover;
+    private boolean desktopBluetoothToggleRejected;
     private DesktopPencilBattery desktopPencilBattery;
     private final PowerMonitorPolicy powerMonitor=new PowerMonitorPolicy();
     private final Runnable powerTick=this::samplePower;
@@ -1107,7 +1108,7 @@ public final class StageActivity extends Activity {
         registerModeController(desktopController);
         desktopPencilBattery=new DesktopPencilBattery();
         desktopTrayPopover=new DesktopTrayPopover(scene.getContext(),new DesktopTrayPopover.Actions(){
-            @Override public void onToggleBluetooth(){toggleDesktopBluetooth();}
+            @Override public Runnable toggleBluetooth(){return desktopBluetoothToggle();}
             @Override public void onOpenBluetoothSettings(){
                 try{startActivity(new android.content.Intent(android.provider.Settings.ACTION_BLUETOOTH_SETTINGS));}
                 catch(Exception ignored){notice("无法打开系统蓝牙设置");}
@@ -4611,20 +4612,44 @@ public final class StageActivity extends Activity {
             });
         });
     }
+    private Runnable desktopBluetoothToggle(){
+        if(!cn.paperfly.workbench.model.DesktopBluetoothTogglePolicy.canOfferToggle(
+                android.os.Build.VERSION.SDK_INT,
+                checkSelfPermission(android.Manifest.permission.BLUETOOTH_ADMIN)
+                        ==android.content.pm.PackageManager.PERMISSION_GRANTED,
+                checkSelfPermission("android.permission.BLUETOOTH_PRIVILEGED")
+                        ==android.content.pm.PackageManager.PERMISSION_GRANTED,
+                desktopBluetoothToggleRejected))return null;
+        return this::toggleDesktopBluetooth;
+    }
     private void toggleDesktopBluetooth(){
-        if(checkSelfPermission(android.Manifest.permission.BLUETOOTH_CONNECT)
+        if(checkSelfPermission(android.Manifest.permission.BLUETOOTH_ADMIN)
                 !=android.content.pm.PackageManager.PERMISSION_GRANTED){
-            requestPermissions(new String[]{android.Manifest.permission.BLUETOOTH_CONNECT},REQUEST_DESKTOP_BLUETOOTH);
+            desktopBluetoothToggleRejected=true;
+            notice("无法切换蓝牙，请到系统蓝牙设置中操作");
+            refreshDesktopTrayDevices();
             return;
         }
         try{
             android.bluetooth.BluetoothManager bm=getSystemService(android.bluetooth.BluetoothManager.class);
             android.bluetooth.BluetoothAdapter adapter=bm==null?null:bm.getAdapter();
-            if(adapter==null){notice("设备不支持蓝牙");return;}
+            if(adapter==null){
+                desktopBluetoothToggleRejected=true;
+                notice("设备不支持蓝牙");
+                refreshDesktopTrayDevices();
+                return;
+            }
             boolean ok=adapter.isEnabled()?adapter.disable():adapter.enable();
-            if(!ok)notice("系统拒绝切换蓝牙，请到蓝牙设置中操作");
-            else refreshDesktopTrayDevices();
-        }catch(RuntimeException ignored){notice("无法切换蓝牙，请到系统蓝牙设置中操作");}
+            if(!ok){
+                desktopBluetoothToggleRejected=true;
+                notice("系统拒绝切换蓝牙，请到蓝牙设置中操作");
+            }
+            refreshDesktopTrayDevices();
+        }catch(RuntimeException ignored){
+            desktopBluetoothToggleRejected=true;
+            notice("无法切换蓝牙，请到系统蓝牙设置中操作");
+            refreshDesktopTrayDevices();
+        }
     }
     private void probeDesktopRefresh(IWorkbenchService remote){
         if(refreshProbeRunning)return;
