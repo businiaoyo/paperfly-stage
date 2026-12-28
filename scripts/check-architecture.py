@@ -26,7 +26,7 @@ pure_java = {
     'RailLazyLoadPolicy.java', 'CardSession.java', 'PaneLayout.java', 'WindowLoadQueue.java',
     'ScreenOnPolicy.java', 'HomeLayout.java', 'RailRadialMenuLayout.java',
     'WindowCanvasPolicy.java', 'ImeCanvasCompat.java', 'TaskHandoff.java',
-    'TaskTerminationPolicy.java', 'TaskRestore.java', 'EntryRoute.java', 'AdbEndpointIdentity.java',
+    'TaskTerminationPolicy.java', 'DesktopClosePolicy.java', 'DesktopTaskManager.java', 'TaskRestore.java', 'EntryRoute.java', 'AdbEndpointIdentity.java',
     'AdbEndpointCatalog.java', 'AdbPrerequisites.java', 'RootActivationPolicy.java',
     'DockModel.java', 'MultitouchGesture.java', 'BridgeSource.java', 'ShizukuAccess.java',
     'InputFocusGate.java', 'LiveKeyCoordinator.java', 'LiveLaunchPolicy.java', 'AppLockPolicy.java',
@@ -78,6 +78,37 @@ if 'android:name=".LauncherActivity"' in manifest:
 stage_activity = re.search(r'<activity\s+android:name="\.StageActivity"[^>]*', manifest)
 if stage_activity is None or 'android:launchMode="singleTask"' not in stage_activity.group(0) or 'android:taskAffinity=".stage"' not in stage_activity.group(0):
     errors.append('AndroidManifest.xml: StageActivity must stay in its own singleTask affinity for warm recovery')
+
+close_method = re.search(r'private void remove\(AppWindow w\)\{.*?\n    \}', stage_text, re.DOTALL)
+if close_method is None:
+    errors.append('StageActivity.java: remove(AppWindow) is missing')
+else:
+    close_code = re.sub(r'/\*.*?\*/', '', close_method.group(0), flags=re.DOTALL)
+    close_code = re.sub(r'//.*', '', close_code)
+    if 'DesktopClosePolicy' not in close_code or 'detachWindow(w,false)' not in close_code:
+        errors.append('StageActivity.java: remove(AppWindow) must dispatch through DesktopClosePolicy')
+    if 'returnWindowToSystem' in close_code and 'DesktopClosePolicy.RETURN_TO_SYSTEM' not in close_code:
+        errors.append('StageActivity.java: returnWindowToSystem must be gated by DesktopClosePolicy.RETURN_TO_SYSTEM')
+connect_method = re.search(r'private void connect\(\)\{.*?\n    \}', stage_text, re.DOTALL)
+if connect_method is None or 'activateAutomatically()' not in connect_method.group(0):
+    errors.append('StageActivity.java: connect() must auto-reactivate Shizuku before leaving on bridge death')
+if 'LiveTaskTermination.forceStopPackage' not in stage_text or 'desktopProcessSnapshot()' not in stage_text:
+    errors.append('StageActivity.java: task manager must sample via the privileged binder and reuse the shared force-stop channel')
+if 'WorkbenchService.run("/system/bin/top"' in stage_text or 'WorkbenchService.run("/system/bin/top"' in sources.get(Path('DesktopTaskManagerPanel.java'), ''):
+    errors.append('PC desktop task manager must never run top in the host app process; use IWorkbenchService.desktopProcessSnapshot')
+aidl = (root.parents[3] / 'aidl/cn/paperfly/workbench/IWorkbenchService.aidl').read_text()
+service_code = sources.get(Path('WorkbenchService.java'), '')
+if not re.search(r'Bundle desktopProcessSnapshot\(\)\s*=\s*60\s*;', aidl):
+    errors.append('IWorkbenchService.aidl: desktopProcessSnapshot must keep transaction id 60')
+if not re.search(r'boolean desktopForceStop\(String packageName, int userId\)\s*=\s*61\s*;', aidl):
+    errors.append('IWorkbenchService.aidl: desktopForceStop must keep transaction id 61')
+for token in ('checkCaller()', 'PACKAGE_NAME.matcher(packageName)', 'WORKBENCH_PACKAGE.equals(packageName)', 'userId < 0'):
+    if token not in service_code:
+        errors.append(f'WorkbenchService.java: privileged whitelist guard missing {token}')
+panel_code = sources.get(Path('DesktopTaskManagerPanel.java'), '')
+intervals = [int(m) for m in re.findall(r'postDelayed\(this::refresh,\s*(\d+)\)', panel_code)]
+if not intervals or min(intervals) < 2000:
+    errors.append('DesktopTaskManagerPanel.java: privileged process sampling must not poll faster than 2000ms')
 
 from public_hygiene import check_repo as check_public_hygiene
 errors.extend(check_public_hygiene(Path(__file__).resolve().parents[1]))

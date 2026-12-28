@@ -173,7 +173,8 @@ final class LiveTaskTermination {
         return false;
     }
 
-    private static boolean forceStopPackage(String packageName, int userId) {
+    /** Shared force-stop channel, also used by the PC desktop task manager. */
+    static boolean forceStopPackage(String packageName, int userId) {
         if (packageName == null || packageName.isEmpty()
                 || TaskTerminationPolicy.WORKBENCH_PACKAGE.equals(packageName)
                 || userId < 0) {

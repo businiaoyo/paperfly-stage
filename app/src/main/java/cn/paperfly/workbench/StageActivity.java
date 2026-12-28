@@ -8,6 +8,7 @@ import android.content.ComponentName;
 import android.content.Intent;
 import android.content.pm.ActivityInfo;
 import android.content.pm.PackageManager;
+import cn.paperfly.workbench.activation.ShizukuActivation;
 import cn.paperfly.workbench.model.WorkspaceCard;
 import cn.paperfly.workbench.model.AppDisplayProfile;
 import cn.paperfly.workbench.model.AppPickerPreferences;
@@ -397,6 +398,7 @@ public final class StageActivity extends Activity {
     private int memoryGeneration;
     private final MemorySamplingPolicy memorySampling=new MemorySamplingPolicy();
     private final Runnable memoryTick=this::sampleMemory;
+    private DesktopClosePolicy desktopClosePolicy=DesktopClosePolicy.FORCE_STOP;
     private final PowerMonitorPolicy powerMonitor=new PowerMonitorPolicy();
     private final Runnable powerTick=this::samplePower;
     private boolean powerSampling,powerOverlayEnabled;
@@ -1232,6 +1234,17 @@ public final class StageActivity extends Activity {
     private void connect(){
         if(ending||isFinishing()||isDestroyed())return;
         IWorkbenchService connected=BridgeState.service();
+        if(connected==null){
+            // The Shizuku user service is tied to our app process and can be reclaimed
+            // when the workbench sits in the system background. If Shizuku itself is
+            // still alive, silently re-bind once; BridgeState.announce() calls connect()
+            // again on success. Without this, an in-flight "正在打开" window never gets
+            // its display and returning to the workbench always demands manual activation.
+            if(started&&ShizukuActivation.get(this).activateAutomatically()){
+                notice("服务已断开 · 正在自动重新激活");
+                return;
+            }
+        }
         if(started&&(connected==null||service==null||service.asBinder()!=connected.asBinder())){
             String message=externalPresenter!=null&&externalPresenter.mayNeedGestureRecovery()
                     ?"连接中断，系统三指手势可能仍暂停，请用 USB 或无线调试重新激活以恢复"
@@ -4552,12 +4565,62 @@ public final class StageActivity extends Activity {
     private void showDesktopSettings(){
         if(!desktopMode()||ending||paused||switchingDefinition||activeDialog!=null)return;
         setFloatingControlsVisible(false);
-        WorkbenchDialog menu=new WorkbenchDialog(this,"排列窗口","仅作用于未最小化的窗口",300);
+        WorkbenchDialog menu=new WorkbenchDialog(this,"排列窗口","仅作用于未最小化的窗口",380).panelSurface();
         menu.row(WorkbenchIcon.Kind.LAYOUT_GRID,"平铺窗口","并排显示，互不遮挡",false,false,()->arrangeDesktop(true));
         menu.row(WorkbenchIcon.Kind.PC_DESKTOP,"层叠窗口","恢复默认尺寸，依次错开",false,false,()->arrangeDesktop(false));
         menu.row(WorkbenchIcon.Kind.REFRESH,"重载画面","按当前窗口大小重新适配，保留布局",false,false,this::reloadDesktop);
         menu.row(WorkbenchIcon.Kind.APPEARANCE,"桌面设置","快捷方式、图标与标题栏",true,false,this::showDesktopAppearance);
+        menu.row(WorkbenchIcon.Kind.MEMORY,"任务管理器","进程 / 性能 / 详细信息，可结束任务",true,false,this::showDesktopTaskManager);
+        menu.row(WorkbenchIcon.Kind.CLOSE,"关闭窗口行为",desktopClosePolicy.label(),true,false,this::showDesktopClosePolicyPicker);
         showWorkbenchDialog(menu);
+    }
+    private void showDesktopTaskManager(){
+        if(!desktopMode()||ending||paused||switchingDefinition||activeDialog!=null)return;
+        WorkbenchDialog dialog=new WorkbenchDialog(this,"任务管理器","进程 · 性能 · 详细信息",600).panelSurface();
+        DesktopTaskManagerPanel panel=new DesktopTaskManagerPanel(this,
+                new DesktopTaskManagerPanel.Bridge(){
+                    @Override public Bundle snapshot(){
+                        IWorkbenchService remote=service;
+                        if(remote==null)return null;
+                        try{return remote.desktopProcessSnapshot();}catch(Exception ignored){return null;}
+                    }
+                    @Override public boolean forceStop(String packageName,int userId){
+                        IWorkbenchService remote=service;
+                        if(remote!=null){
+                            try{if(remote.desktopForceStop(packageName,userId))return true;}
+                            catch(Exception ignored){}
+                        }
+                        return LiveTaskTermination.forceStopPackage(packageName,userId);
+                    }
+                },worker,BuildConfig.APPLICATION_ID);
+        dialog.setStickyHeader(panel.tabBar());
+        dialog.body.addView(panel.content());
+        showWorkbenchDialog(dialog);
+        panel.start();
+    }
+    private void showDesktopClosePolicyPicker(){
+        if(!desktopMode()||ending||paused||switchingDefinition||activeDialog!=null)return;
+        WorkbenchDialog dialog=new WorkbenchDialog(this,"关闭窗口行为","PC 桌面模式窗口顶部叉号的操作",360).panelSurface();
+        LinearLayout group=dialog.settingsGroup("点叉时","PC 桌面模式");
+        DesktopClosePolicy[] policies={DesktopClosePolicy.FORCE_STOP,DesktopClosePolicy.RETURN_TO_SYSTEM};
+        for(int i=0;i<policies.length;i++){
+            DesktopClosePolicy policy=policies[i];
+            boolean chosen=desktopClosePolicy==policy;
+            String detail=policy==DesktopClosePolicy.FORCE_STOP
+                    ? "结束应用进程并移除任务，系统后台不再保留"
+                    : "把窗口交还给系统原屏继续运行，数据不丢失";
+            String title=policy==DesktopClosePolicy.FORCE_STOP?"强停并关闭":"交还系统原屏";
+            dialog.settingsRow(group,chosen?WorkbenchIcon.Kind.CHECK:WorkbenchIcon.Kind.CLOSE,
+                    title,detail,chosen?"当前生效":null,chosen,false,i+1<policies.length,true,
+                    ()->{setDesktopClosePolicy(policy);showDesktopSettings();});
+        }
+        dialog.action("返回排列窗口",false,()->dialog.runAfterDismiss(this::showDesktopSettings));
+        showWorkbenchDialog(dialog);
+    }
+    private void setDesktopClosePolicy(DesktopClosePolicy policy){
+        desktopClosePolicy=policy;
+        getSharedPreferences("workspace",MODE_PRIVATE).edit().putString(DesktopClosePolicy.PREF_KEY,policy.name()).apply();
+        notice("关闭窗口行为已设为："+policy.label());
     }
     private void probeDesktopRefresh(IWorkbenchService remote){
         if(refreshProbeRunning)return;
@@ -8598,10 +8661,21 @@ public final class StageActivity extends Activity {
     }
     private void remove(AppWindow w){
         if(w.removed||w.returningToSystem||w.returnAfterOpen)return;
+        // PC desktop mode close behaviour is a persisted user choice: force-stop the app
+        // (closeLiveWindow -> LiveTaskTermination) or hand the task back to its original screen.
+        // w.requested stays true after a successful open, so it must NOT be used to detect
+        // "still opening": that would defer every close to returnAfterOpen and look unresponsive.
+        boolean opening=!w.ready&&w.display<0;
         if(desktopMode()){
-            int display=w.display>=0?w.display:w.pendingCloseDisplay;
-            if(display>0){returnWindowToSystem(w,display,null,()->detachWindow(w,true));return;}
-            if(w.requested){w.returnAfterOpen=true;return;}
+            if(desktopClosePolicy==DesktopClosePolicy.RETURN_TO_SYSTEM){
+                int display=w.display>=0?w.display:w.pendingCloseDisplay;
+                if(display>0){returnWindowToSystem(w,display,null,()->detachWindow(w,true));return;}
+                if(opening){w.returnAfterOpen=true;return;}
+            }else if(opening){
+                detachWindow(w,false);
+                notice("正在关闭应用");
+                return;
+            }
         }
         detachWindow(w,false);
     }
@@ -14331,6 +14405,8 @@ public final class StageActivity extends Activity {
         Toast.makeText(this,message,Toast.LENGTH_LONG).show();leave();
     }
     private void applyLoadedMenuPreferences(MenuPreferences preferences){
+        desktopClosePolicy=DesktopClosePolicy.fromStored(getSharedPreferences("workspace",MODE_PRIVATE)
+                .getString(DesktopClosePolicy.PREF_KEY,null));
         lastQueuedMenuPreferences=preferences;
         windowPreferences=preferences.windows;
         desktopController.configureShortcuts(windowPreferences);

@@ -69,5 +69,9 @@ interface IWorkbenchService {
     boolean refreshLiveSurface(int displayId, String windowId, in Surface surface, IBinder session) = 57;
     boolean canGrabLiveContent(int displayId, String windowId, IBinder session) = 58;
     oneway void livePairedTouch(int displayId, int peerDisplayId, int touchSlop, boolean scroll, boolean tapCandidate, in MotionEvent event, IBinder session) = 59;
+    // Fixed read-only process sampling for the PC desktop task manager (runs in the privileged service process).
+    Bundle desktopProcessSnapshot() = 60;
+    // Fixed whitelist force-stop; no arbitrary command execution is exposed over Binder.
+    boolean desktopForceStop(String packageName, int userId) = 61;
     void destroy() = 16777114;
 }

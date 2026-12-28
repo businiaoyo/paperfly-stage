@@ -30,6 +30,7 @@ public class WorkbenchService extends IWorkbenchService.Stub {
     private static final int OUTPUT_LIMIT = 65536;
     private static final int COMMAND_TIMEOUT_SECONDS = 8;
     private static final String LIVE_ONLY = "当前连接仅支持实时窗口工作台。";
+    private static final Pattern PACKAGE_NAME = Pattern.compile("[A-Za-z0-9_]+(?:\\.[A-Za-z0-9_]+)+");
     private static final Pattern COMPONENT = Pattern.compile(
             "[A-Za-z_][A-Za-z0-9_]*(?:\\.[A-Za-z_][A-Za-z0-9_]*)*/"
                     + "\\.?[A-Za-z_$][A-Za-z0-9_$]*(?:\\.[A-Za-z_$][A-Za-z0-9_$]*)*");
@@ -1090,6 +1091,32 @@ public class WorkbenchService extends IWorkbenchService.Stub {
                 try { process.getErrorStream().close(); } catch (IOException ignored) { }
             }
         }
+    }
+
+    /**
+     * Fixed read-only process sampling for the PC desktop task manager.
+     * Must run in this service process (shell uid under Shizuku); calling top directly
+     * from the host app process only sees the host's own UID due to Android /proc isolation.
+     */
+    @Override public Bundle desktopProcessSnapshot() {
+        checkCaller();
+        Bundle out = new Bundle();
+        CommandResult top = runWithTimeout(6, 262144, "/system/bin/top", "-n", "1", "-b");
+        CommandResult disk = runWithTimeout(3, 65536, "/system/bin/cat", "/proc/diskstats");
+        out.putBoolean("ok", top.ok());
+        out.putString("top", top.output);
+        out.putString("diskstats", disk.ok() ? disk.output : "");
+        out.putInt("samplerUid", android.os.Process.myUid());
+        return out;
+    }
+
+    /** Fixed whitelist force-stop; no arbitrary shell command is exposed through Binder. */
+    @Override public boolean desktopForceStop(String packageName, int userId) {
+        checkCaller();
+        if (packageName == null || !PACKAGE_NAME.matcher(packageName).matches() || userId < 0) return false;
+        if (TaskTerminationPolicy.WORKBENCH_PACKAGE.equals(packageName)) return false;
+        return runWithTimeout(5, "/system/bin/am", "force-stop", "--user",
+                String.valueOf(userId), packageName).ok();
     }
 
     @Override
