@@ -117,6 +117,7 @@ final class TransferPolicy {
         enum Kind {
             LAUNCH_COMPONENT,
             PASTE_TEXT,
+            PASTE_IMAGE,
             SYSTEM_CHOOSER
         }
 
@@ -309,10 +310,67 @@ final class TransferPolicy {
         return "application/octet-stream";
     }
 
+    static boolean isImagePayload(TransferPayload payload) {
+        if (payload == null || !payload.hasStreams()) return false;
+        if (payload.kind == TransferPayload.Kind.IMAGE || payload.kind == TransferPayload.Kind.IMAGES) {
+            return true;
+        }
+        return sanitizeMimeType(payload.mimeType, true).startsWith("image/");
+    }
+
+    static boolean prefersImagePaste(DropTarget target) {
+        if (target == null || target.packageName == null) return false;
+        String pkg = target.packageName.toLowerCase(Locale.ROOT);
+        switch (pkg) {
+            case "com.google.android.apps.bard":
+            case "com.google.android.googlequicksearchbox":
+            case "com.android.chrome":
+            case "com.chrome.beta":
+            case "com.chrome.dev":
+            case "com.chrome.canary":
+            case "com.microsoft.emmx":
+            case "org.mozilla.firefox":
+            case "com.brave.browser":
+            case "com.opera.browser":
+            case "com.sec.android.app.sbrowser":
+            case "com.quark.browser":
+            case "com.openai.chatgpt":
+            case "com.deepseek.chat":
+            case "com.larus.nova":
+            case "com.larus.doubaom":
+            case "com.moonshot.kimichat":
+            case "com.facebook.aura":
+            case "md.obsidian":
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    static boolean usesCtrlVPaste(String packageName) {
+        if (packageName == null) return false;
+        return isBrowserPackage(packageName)
+                || "md.obsidian".equals(packageName.toLowerCase(Locale.ROOT));
+    }
+
+    static boolean isBrowserPackage(String packageName) {
+        if (packageName == null) return false;
+        String pkg = packageName.toLowerCase(Locale.ROOT);
+        return pkg.equals("com.android.chrome")
+                || pkg.startsWith("com.chrome.")
+                || pkg.equals("com.microsoft.emmx")
+                || pkg.equals("org.mozilla.firefox")
+                || pkg.equals("com.brave.browser")
+                || pkg.equals("com.opera.browser")
+                || pkg.equals("com.sec.android.app.sbrowser")
+                || pkg.equals("com.quark.browser");
+    }
+
     /**
      * Builds the ordered drop-action menu (Preference B) for a target window.
-     * Pure text offers direct paste first; all exported share activities in the target package
-     * are listed with their real labels so multi-entry apps (WeChat/Weibo) are selectable.
+     * Pure text offers direct paste first; image drops onto browsers/AI chat apps or apps without
+     * a direct image share receiver offer clipboard image paste first; all exported share
+     * activities in the target package are listed with their real labels.
      */
     static List<ActionOption> buildMenuOptions(TransferPayload payload, DropTarget target,
                                                List<ResolvedReceiver> receivers) {
@@ -357,6 +415,31 @@ final class TransferPolicy {
                         target.userId,
                         receiver.overrideText));
             }
+        }
+        if (isImagePayload(payload) && (!hasDirectReceiver || prefersImagePaste(target))) {
+            int count = payload.uris.size();
+            boolean inChatApp = prefersImagePaste(target) && hasDirectReceiver;
+            String pasteLabel;
+            if (inChatApp) {
+                pasteLabel = count > 1
+                        ? ("依次粘贴 " + count + " 张图片到当前对话")
+                        : "粘贴图片到当前对话（不跳页）";
+            } else {
+                pasteLabel = count > 1
+                        ? ("依次粘贴 " + count + " 张图片到输入框")
+                        : "直接粘贴图片到输入框";
+            }
+            String pasteSubtitle = target.kind == DropTarget.Kind.DOCK_APP
+                    ? ("打开 " + target.label + " 后复制到剪贴板并粘贴，需先点输入框")
+                    : "复制到剪贴板并自动粘贴，需先点过目标输入框";
+            options.add(0, new ActionOption(
+                    ActionOption.Kind.PASTE_IMAGE,
+                    pasteLabel,
+                    pasteSubtitle,
+                    target.packageName,
+                    null,
+                    null,
+                    target.userId));
         }
         if (options.isEmpty() && payload.hasText()) {
             options.add(new ActionOption(

@@ -209,4 +209,67 @@ public class TransferPolicyTest {
         assertEquals(OneStepSharePolicy.PROCESS_TEXT, options.get(3).action);
         assertEquals(TransferPayload.ACTION_SEND, options.get(4).action);
     }
+
+    @Test public void chromeImageDropsOfferPasteImageFirstInsteadOfChooserOnly() {
+        TransferPayload singleImg = new TransferPayload(
+                "i-chrome-1", TransferPayload.Kind.IMAGE, "image/jpeg", null,
+                Collections.singletonList("content://cn.paperfly.workbench.transfer/a.jpg"),
+                "a.jpg", "com.vivo.gallery", "win-src");
+        TransferPolicy.DropTarget chrome = new TransferPolicy.DropTarget(
+                8, TransferPolicy.DropTarget.Kind.LIVE_WINDOW, "win-chrome",
+                "com.android.chrome", 0, 20, "Chrome", 500f, 0f, 1200f, 800f);
+        List<TransferPolicy.ActionOption> singleOptions = TransferPolicy.buildMenuOptions(
+                singleImg, chrome, Collections.emptyList());
+        assertEquals(2, singleOptions.size());
+        assertEquals(TransferPolicy.ActionOption.Kind.PASTE_IMAGE, singleOptions.get(0).kind);
+        assertEquals("直接粘贴图片到输入框", singleOptions.get(0).label);
+        assertEquals(TransferPolicy.ActionOption.Kind.SYSTEM_CHOOSER, singleOptions.get(1).kind);
+
+        TransferPayload multiImg = new TransferPayload(
+                "i-chrome-3", TransferPayload.Kind.IMAGES, "image/jpeg", null,
+                Arrays.asList(
+                        "content://cn.paperfly.workbench.transfer/a.jpg",
+                        "content://cn.paperfly.workbench.transfer/b.jpg",
+                        "content://cn.paperfly.workbench.transfer/c.jpg"),
+                "3 张图片", "com.vivo.gallery", "win-src");
+        List<TransferPolicy.ActionOption> multiOptions = TransferPolicy.buildMenuOptions(
+                multiImg, chrome, Collections.emptyList());
+        assertEquals(2, multiOptions.size());
+        assertEquals(TransferPolicy.ActionOption.Kind.PASTE_IMAGE, multiOptions.get(0).kind);
+        assertTrue(multiOptions.get(0).label.contains("3 张图片"));
+        assertEquals(TransferPolicy.ActionOption.Kind.SYSTEM_CHOOSER, multiOptions.get(1).kind);
+    }
+
+    @Test public void geminiAndPastePreferredAppsOfferInChatPasteAndKeepShareFallback() {
+        TransferPayload singleImg = new TransferPayload(
+                "i-bard-1", TransferPayload.Kind.IMAGE, "image/png", null,
+                Collections.singletonList("content://cn.paperfly.workbench.transfer/shot.png"),
+                "shot.png", "com.vivo.gallery", "win-src");
+        TransferPolicy.DropTarget gemini = new TransferPolicy.DropTarget(
+                9, TransferPolicy.DropTarget.Kind.LIVE_WINDOW, "win-bard",
+                "com.google.android.apps.bard", 0, 21, "Gemini", 500f, 0f, 1200f, 800f);
+        List<TransferPolicy.ResolvedReceiver> receivers = Collections.singletonList(
+                new TransferPolicy.ResolvedReceiver(
+                        "com.google.android.apps.bard",
+                        "com.google.android.apps.bard.shellapp.BardEntryPointActivity",
+                        "添加到对话",
+                        TransferPayload.ACTION_SEND));
+        List<TransferPolicy.ActionOption> options = TransferPolicy.buildMenuOptions(singleImg, gemini, receivers);
+        assertEquals(2, options.size());
+        assertEquals(TransferPolicy.ActionOption.Kind.PASTE_IMAGE, options.get(0).kind);
+        assertTrue(options.get(0).label.contains("当前对话"));
+        assertEquals(TransferPolicy.ActionOption.Kind.LAUNCH_COMPONENT, options.get(1).kind);
+        assertEquals("添加到对话", options.get(1).label);
+
+        assertTrue(TransferPolicy.usesCtrlVPaste("com.android.chrome"));
+        assertTrue(TransferPolicy.usesCtrlVPaste("md.obsidian"));
+        assertFalse(TransferPolicy.usesCtrlVPaste("com.google.android.apps.bard"));
+        assertFalse(TransferPolicy.usesCtrlVPaste("com.facebook.aura"));
+
+        List<String> bardCompanions = LiveIntentDispatcher.companionPackages("com.google.android.apps.bard");
+        assertTrue(bardCompanions.contains("com.google.android.googlequicksearchbox"));
+        List<String> gsaCompanions = LiveIntentDispatcher.companionPackages("com.google.android.googlequicksearchbox");
+        assertTrue(gsaCompanions.contains("com.google.android.apps.bard"));
+        assertTrue(LiveIntentDispatcher.companionPackages("com.tencent.mm").isEmpty());
+    }
 }

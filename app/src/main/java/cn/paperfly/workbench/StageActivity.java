@@ -516,6 +516,86 @@ public final class StageActivity extends Activity {
         }
     };
     private final java.util.LinkedHashSet<String> pendingPackageChanges=new java.util.LinkedHashSet<>();
+    private final List<Runnable> pendingTransferGrantRevokes=new ArrayList<>();
+    private void scheduleDelayedGrantRevoke(List<String> recipients,String[] uris,long delayMs){
+        if(recipients==null||recipients.isEmpty()||uris==null||uris.length==0)return;
+        final List<String> recipientsCopy=new ArrayList<>(recipients);
+        final String[] urisCopy=uris.clone();
+        final Runnable[] ref=new Runnable[1];
+        ref[0]=()->{
+            pendingTransferGrantRevokes.remove(ref[0]);
+            LiveIntentDispatcher.revokeFromPackages(StageActivity.this,recipientsCopy,urisCopy);
+        };
+        pendingTransferGrantRevokes.add(ref[0]);
+        main.postDelayed(ref[0],delayMs);
+    }
+    private void flushPendingTransferGrantRevokes(){
+        if(pendingTransferGrantRevokes.isEmpty())return;
+        List<Runnable> copy=new ArrayList<>(pendingTransferGrantRevokes);
+        pendingTransferGrantRevokes.clear();
+        for(Runnable r:copy){
+            main.removeCallbacks(r);
+            r.run();
+        }
+    }
+    private void sendBrowserPasteChord(IWorkbenchService remote,int display){
+        long down=SystemClock.uptimeMillis();
+        int meta=KeyEvent.META_CTRL_ON|KeyEvent.META_CTRL_LEFT_ON;
+        try{
+            remote.liveKeyEvent(display,new KeyEvent(down,down,KeyEvent.ACTION_DOWN,
+                    KeyEvent.KEYCODE_CTRL_LEFT,0,meta,
+                    android.view.KeyCharacterMap.VIRTUAL_KEYBOARD,0,KeyEvent.FLAG_FROM_SYSTEM,
+                    android.view.InputDevice.SOURCE_KEYBOARD),session);
+            remote.liveKeyEvent(display,new KeyEvent(down,down,KeyEvent.ACTION_DOWN,
+                    KeyEvent.KEYCODE_V,0,meta,
+                    android.view.KeyCharacterMap.VIRTUAL_KEYBOARD,0,KeyEvent.FLAG_FROM_SYSTEM,
+                    android.view.InputDevice.SOURCE_KEYBOARD),session);
+            remote.liveKeyEvent(display,new KeyEvent(down,SystemClock.uptimeMillis(),KeyEvent.ACTION_UP,
+                    KeyEvent.KEYCODE_V,0,meta,
+                    android.view.KeyCharacterMap.VIRTUAL_KEYBOARD,0,KeyEvent.FLAG_FROM_SYSTEM,
+                    android.view.InputDevice.SOURCE_KEYBOARD),session);
+            remote.liveKeyEvent(display,new KeyEvent(down,SystemClock.uptimeMillis(),KeyEvent.ACTION_UP,
+                    KeyEvent.KEYCODE_CTRL_LEFT,0,0,
+                    android.view.KeyCharacterMap.VIRTUAL_KEYBOARD,0,KeyEvent.FLAG_FROM_SYSTEM,
+                    android.view.InputDevice.SOURCE_KEYBOARD),session);
+        }catch(Exception ignored){}
+    }
+    private void pasteSingleImageSequence(TransferDelivery delivery,IWorkbenchService remote,int display,
+            String targetPkg,String[] uris,int index,android.content.ClipboardManager cm,
+            java.util.function.Consumer<String> onDone){
+        if(!delivery.active())return;
+        if(service!=remote||!transferFocused(delivery)){
+            onDone.accept(index>0?"已粘贴 "+index+"/"+uris.length+" 张图片，目标窗口已变化":"目标窗口已变化");
+            return;
+        }
+        try{
+            android.net.Uri uri=android.net.Uri.parse(uris[index]);
+            android.content.ClipData clip=android.content.ClipData.newUri(
+                    getContentResolver(),"工作台跨窗传输",uri);
+            cm.setPrimaryClip(clip);
+        }catch(RuntimeException error){
+            onDone.accept(index>0?"已粘贴 "+index+"/"+uris.length+" 张图片，后续复制失败":"无法复制图片到剪贴板");
+            return;
+        }
+        boolean useCtrlV=TransferPolicy.usesCtrlVPaste(targetPkg);
+        try{
+            if(useCtrlV){
+                sendBrowserPasteChord(remote,display);
+            }else{
+                remote.liveKey(display,KeyEvent.KEYCODE_PASTE,session);
+            }
+        }catch(Exception error){
+            onDone.accept("已复制到剪贴板，请在 "+delivery.target.label+" 中长按粘贴");
+            return;
+        }
+        if(index+1<uris.length){
+            main.postDelayed(()->pasteSingleImageSequence(delivery,remote,display,targetPkg,uris,index+1,cm,onDone),350L);
+        }else if(uris.length==1){
+            onDone.accept("已粘贴图片到 "+delivery.target.label+"（若未出现，轻点输入框粘贴即可）");
+        }else{
+            onDone.accept("已依次粘贴 "+uris.length+" 张图片到 "+delivery.target.label+"（若未全部出现，可从暂存架逐张粘贴）");
+        }
+    }
     private boolean pendingFullPackageRefresh;
     private int backRequests;
     private String activeDefaultIme="";
@@ -11758,6 +11838,7 @@ public final class StageActivity extends Activity {
         if(desktopTrayMonitor!=null)desktopTrayMonitor.release();
         if(externalPresenter!=null)externalPresenter.close();
         if(externalDisplay!=null)externalDisplay.close();
+        flushPendingTransferGrantRevokes();
         releaseAllDisplayMirrors();backgroundPickReturn=null;main.removeCallbacks(relaxRefreshRate);main.removeCallbacks(flushPendingImeCompat);main.removeCallbacks(transferEdgeScrollTick);unregisterDefaultImeObserver();unregisterScreenOffUnlockReceiver();if(rotationController!=null)rotationController.onDestroy();if(transferController!=null)transferController.destroy();if(oneStepController!=null)oneStepController.release();if(touchLayer!=null)touchLayer.close();if(imeLayer!=null)imeLayer.close();if(backGesture!=null)backGesture.close();if(active.get()==this){active.clear();WorkbenchUriDispatch.shared().cancel(queuedUriToken);queuedUriToken=null;}BridgeState.remove(bridgeListener);if(!ending)release();ending=true;uriCommandGeneration++;stopPowerSampling();worker.shutdown();sampler.shutdown();if(powerSampler!=null)powerSampler.shutdown();icons.shutdownNow();background.close();dockRecents.close();uriRecents.close();if(dockCatalog!=null)dockCatalog.close();if(packageEvents!=null)packageEvents.close();super.onDestroy();}
     @Override public void onConfigurationChanged(Configuration config){
         releasePictureExitFrame();
@@ -16774,6 +16855,33 @@ public final class StageActivity extends Activity {
                 },90L);
             }
 
+            @Override public void pasteImagesToTarget(TransferDelivery delivery,
+                    cn.paperfly.workbench.model.TransferPayload payload,java.util.function.Consumer<String> onDone){
+                if(payload==null||!payload.hasStreams()){onDone.accept("没有可粘贴的图片");return;}
+                IWorkbenchService remote=service;
+                int display=delivery.displayId();
+                if(remote==null||!transferFocused(delivery)){onDone.accept("目标窗口已变化");return;}
+                final String targetPkg=delivery.target.packageName;
+                final String[] uris=payload.uriArray();
+                final List<String> grantTargets=new ArrayList<>();
+                grantTargets.add(targetPkg);
+                grantTargets.addAll(LiveIntentDispatcher.companionPackages(targetPkg));
+                final List<String> granted=LiveIntentDispatcher.grantToPackages(StageActivity.this,grantTargets,uris);
+                if(!granted.isEmpty()){
+                    scheduleDelayedGrantRevoke(granted,uris,120_000L);
+                }
+                try{remote.focusLiveWindow(display,session);}
+                catch(Exception error){onDone.accept("目标窗口无法聚焦");return;}
+                main.postDelayed(()->{
+                    if(!delivery.active())return;
+                    if(service!=remote||!transferFocused(delivery)){onDone.accept("目标窗口已变化");return;}
+                    if(!delivery.claim())return;
+                    android.content.ClipboardManager cm=getSystemService(android.content.ClipboardManager.class);
+                    if(cm==null){onDone.accept("剪贴板不可用");return;}
+                    pasteSingleImageSequence(delivery,remote,display,targetPkg,uris,0,cm,onDone);
+                },90L);
+            }
+
             @Override public void dispatchShareToTarget(TransferDelivery delivery,TransferPolicy.ActionOption option,
                     cn.paperfly.workbench.model.TransferPayload payload,java.util.function.Consumer<String> onDone){
                 IWorkbenchService remote=service;
@@ -16794,12 +16902,15 @@ public final class StageActivity extends Activity {
                 worker.execute(()->{
                     if(!delivery.active())return;
                     String shellGrantRecipient=null,appGrantRecipient=null;
+                    List<String> companionGrants=Collections.emptyList();
                     boolean accepted=false;
                     try{
                         if(uris.length>0){
                             if(target.userId==hostUser){
                                 appGrantRecipient=LiveIntentDispatcher.grantFromHost(StageActivity.this,display,
                                         target.packageName,target.userId,uris,false);
+                                companionGrants=LiveIntentDispatcher.grantToPackages(StageActivity.this,
+                                        LiveIntentDispatcher.companionPackages(target.packageName),uris);
                             }
                             if(useShellHelper&&hostUser==0){
                                 shellGrantRecipient=LiveIntentDispatcher.grantFromHost(StageActivity.this,
@@ -16824,11 +16935,25 @@ public final class StageActivity extends Activity {
                     }catch(Throwable error){
                         main.post(()->onDone.accept("投递失败，请改用系统分享"));
                     }finally{
-                        if(!accepted&&appGrantRecipient!=null){
-                            LiveIntentDispatcher.revokeFromHost(StageActivity.this,appGrantRecipient,uris);
-                        }
-                        if(shellGrantRecipient!=null){
-                            LiveIntentDispatcher.revokeFromHost(StageActivity.this,shellGrantRecipient,uris);
+                        if(!accepted){
+                            if(appGrantRecipient!=null){
+                                LiveIntentDispatcher.revokeFromHost(StageActivity.this,appGrantRecipient,uris);
+                            }
+                            if(!companionGrants.isEmpty()){
+                                LiveIntentDispatcher.revokeFromPackages(StageActivity.this,companionGrants,uris);
+                            }
+                            if(shellGrantRecipient!=null){
+                                LiveIntentDispatcher.revokeFromHost(StageActivity.this,shellGrantRecipient,uris);
+                            }
+                        }else if(uris.length>0){
+                            // Keep temporary grants alive long enough for trampoline/multi-image async reads.
+                            List<String> keepRecipients=new ArrayList<>();
+                            if(appGrantRecipient!=null)keepRecipients.add(appGrantRecipient);
+                            keepRecipients.addAll(companionGrants);
+                            if(shellGrantRecipient!=null)keepRecipients.add(shellGrantRecipient);
+                            final List<String> finalRecipients=keepRecipients;
+                            final String[] finalUris=uris;
+                            main.post(()->scheduleDelayedGrantRevoke(finalRecipients,finalUris,90_000L));
                         }
                     }
                 });

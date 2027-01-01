@@ -54,6 +54,9 @@ interface TransferSceneAdapter {
     /** Writes text to clipboard, focuses target display and injects KEYCODE_PASTE. */
     void pasteTextToTarget(TransferDelivery delivery, String text, Consumer<String> onDone);
 
+    /** Grants read permission, writes image URI(s) to clipboard, focuses target display and injects paste. */
+    void pasteImagesToTarget(TransferDelivery delivery, TransferPayload payload, Consumer<String> onDone);
+
     /** Dispatches an explicit share action/component to target display via privileged service. */
     void dispatchShareToTarget(TransferDelivery delivery, TransferPolicy.ActionOption option,
                                TransferPayload payload, Consumer<String> onDone);

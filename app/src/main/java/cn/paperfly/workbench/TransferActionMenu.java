@@ -706,7 +706,8 @@ final class TransferActionMenu {
             row.addView(iv, ip);
         } else {
             ImageView glyph = WorkbenchUi.icon(ctx,
-                    option.kind == TransferPolicy.ActionOption.Kind.PASTE_TEXT
+                    (option.kind == TransferPolicy.ActionOption.Kind.PASTE_TEXT
+                            || option.kind == TransferPolicy.ActionOption.Kind.PASTE_IMAGE)
                             ? WorkbenchIcon.Kind.PASTE : WorkbenchIcon.Kind.SHARE, MINT);
             LinearLayout.LayoutParams gp = new LinearLayout.LayoutParams(dp(24), dp(24));
             gp.rightMargin = dp(10);
