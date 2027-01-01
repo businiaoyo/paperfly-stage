@@ -20,6 +20,7 @@ final class WorkbenchDialog extends Dialog {
     private final TextView breadcrumbView, name;
     private final ImageButton close;
     private final int preferredWidth;
+    private int verticalMarginDp=16;
     private View anchor;
     private boolean centerAnchor,centerBelowAnchor;
     private final StageMenuNavigator navigation = new StageMenuNavigator();
@@ -127,6 +128,16 @@ final class WorkbenchDialog extends Dialog {
     WorkbenchDialog customSurface(android.graphics.drawable.Drawable background){panel.setBackground(background);return this;}
     WorkbenchDialog menuSurface(){return menuSurface(WorkbenchUi.menuPanel(getContext(),WorkbenchTokens.PANEL_RADIUS),false);}
     WorkbenchDialog stageMenuSurface(boolean compact){return menuSurface(WorkbenchUi.surface(getContext(),WorkbenchTokens.PANEL_RADIUS,WorkbenchTokens.MENU_TOP,WorkbenchTokens.MENU_BOTTOM),compact);}
+    WorkbenchDialog stageMenuSurface(boolean compact,boolean twoColumn){
+        menuSurface(WorkbenchUi.surface(getContext(),WorkbenchTokens.PANEL_RADIUS,WorkbenchTokens.MENU_TOP,WorkbenchTokens.MENU_BOTTOM),compact);
+        if(twoColumn){
+            verticalMarginDp=6;
+            int v=dp(7);
+            panel.setPadding(dp(14),v,dp(14),v);
+            footer.setPadding(0,dp(4),0,0);
+        }
+        return this;
+    }
     private WorkbenchDialog menuSurface(android.graphics.drawable.Drawable background,boolean compact){
         panel.setBackground(background);
         int vertical=dp(compact?10:14);
@@ -489,16 +500,17 @@ final class WorkbenchDialog extends Dialog {
         WindowInsets metricsInsets=WindowCompat.currentWindowInsets(activity,activity.getWindow().getDecorView());
         Insets safe=WindowCompat.systemBarsAndCutoutInsets(metricsInsets);
         WindowInsets root=panel.getRootWindowInsets();int keyboard=WindowCompat.imeInsets(root).bottom;
+        int vGap=dp(verticalMarginDp);
         if(inHost()){
             Rect usable=hostSurface.isCustomHost()
                     ?hostSurface.available(bounds,Insets.NONE,0)
                     :hostSurface.available(bounds,safe,keyboard);
             int width=Math.max(dp(240),Math.min(dp(preferredWidth),usable.width()-dp(32)));
-            panel.maxHeight=Math.max(dp(160),usable.height()-dp(32));
+            panel.maxHeight=Math.max(dp(160),usable.height()-vGap*2);
             panel.measure(View.MeasureSpec.makeMeasureSpec(width,View.MeasureSpec.EXACTLY),View.MeasureSpec.makeMeasureSpec(panel.maxHeight,View.MeasureSpec.AT_MOST));
-            hostSurface.place(width,panel.getMeasuredHeight(),usable,anchor,centerAnchor,centerBelowAnchor);return;
+            hostSurface.place(width,panel.getMeasuredHeight(),usable,anchor,centerAnchor,centerBelowAnchor,verticalMarginDp);return;
         }
-        int available=Math.max(dp(160),bounds.height()-safe.top-Math.max(safe.bottom,keyboard)-dp(32));
+        int available=Math.max(dp(160),bounds.height()-safe.top-Math.max(safe.bottom,keyboard)-vGap*2);
         int width=Math.max(dp(240),Math.min(dp(preferredWidth),bounds.width()-safe.left-safe.right-dp(32)));
         boolean resized=panel.maxHeight!=available;panel.maxHeight=available;panel.measure(View.MeasureSpec.makeMeasureSpec(width,View.MeasureSpec.EXACTLY),View.MeasureSpec.makeMeasureSpec(available,View.MeasureSpec.AT_MOST));
         WindowManager.LayoutParams attrs=getWindow().getAttributes();int gravity=Gravity.CENTER,x=0,y=0;
@@ -508,11 +520,11 @@ final class WorkbenchDialog extends Dialog {
                 int cx=location[0]+anchor.getWidth()/2-bounds.left-safe.left;
                 int cy=location[1]+anchor.getHeight()/2-bounds.top-safe.top;
                 x=Math.max(dp(16),Math.min(cx-width/2,bounds.width()-safe.left-safe.right-width-dp(16)));
-                y=Math.max(dp(16),Math.min(cy-panel.getMeasuredHeight()/2,bounds.height()-safe.top-safe.bottom-panel.getMeasuredHeight()-dp(16)));
+                y=Math.max(vGap,Math.min(cy-panel.getMeasuredHeight()/2,bounds.height()-safe.top-safe.bottom-panel.getMeasuredHeight()-vGap));
             }else{
                 int rawX=centerBelowAnchor?location[0]+(anchor.getWidth()-width)/2-bounds.left-safe.left:location[0]-bounds.left-safe.left;
                 x=Math.max(dp(16),Math.min(rawX,bounds.width()-safe.left-safe.right-width-dp(16)));
-                y=Math.max(dp(16),Math.min(location[1]+anchor.getHeight()+dp(8)-bounds.top-safe.top,bounds.height()-safe.top-safe.bottom-panel.getMeasuredHeight()-dp(16)));
+                y=Math.max(vGap,Math.min(location[1]+anchor.getHeight()+dp(8)-bounds.top-safe.top,bounds.height()-safe.top-safe.bottom-panel.getMeasuredHeight()-vGap));
             }
         }
         if(attrs.width!=width||attrs.height!=WindowManager.LayoutParams.WRAP_CONTENT||attrs.gravity!=gravity||attrs.x!=x||attrs.y!=y){attrs.width=width;attrs.height=WindowManager.LayoutParams.WRAP_CONTENT;attrs.gravity=gravity;attrs.x=x;attrs.y=y;getWindow().setAttributes(attrs);}

@@ -98,8 +98,55 @@ final class StageModeControls {
         return box;
     }
 
+    static boolean compactToolFitsIcon(float availableWidthPx, float labelWidthPx, float iconAllowancePx) {
+        return labelWidthPx + iconAllowancePx <= availableWidthPx;
+    }
+
     static void tool(LinearLayout row, String label, Kind kind, Runnable click) {
+        tool(row, label, kind, false, click);
+    }
+
+    static void tool(LinearLayout row, String label, Kind kind, boolean compactHorizontal, Runnable click) {
         Context c = row.getContext();
+        if (compactHorizontal) {
+            final ImageView iv = kind == null ? null : WorkbenchUi.icon(c, kind, WorkbenchTokens.SECONDARY);
+            final TextView tv = WorkbenchUi.text(c, label, 12, WorkbenchTokens.SECONDARY);
+            tv.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+            tv.setSingleLine();
+            tv.setEllipsize(TextUtils.TruncateAt.END);
+            tv.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+            final int iconAllowance = dp(c, 20);
+            LinearLayout tile = new LinearLayout(c) {
+                @Override protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
+                    if (iv != null) {
+                        int avail = MeasureSpec.getMode(widthMeasureSpec) == MeasureSpec.UNSPECIFIED
+                                ? Integer.MAX_VALUE
+                                : Math.max(0, MeasureSpec.getSize(widthMeasureSpec) - getPaddingLeft() - getPaddingRight());
+                        int targetVis = compactToolFitsIcon(avail, tv.getPaint().measureText(label), iconAllowance)
+                                ? View.VISIBLE : View.GONE;
+                        if (iv.getVisibility() != targetVis) iv.setVisibility(targetVis);
+                    }
+                    super.onMeasure(widthMeasureSpec, heightMeasureSpec);
+                }
+            };
+            tile.setOrientation(LinearLayout.HORIZONTAL);
+            tile.setGravity(Gravity.CENTER);
+            tile.setMinimumHeight(dp(c, 48));
+            tile.setPadding(dp(c, 6), dp(c, 8), dp(c, 6), dp(c, 8));
+            tile.setBackground(WorkbenchUi.touch(c, WorkbenchTokens.GROUP, 13));
+            tile.setFocusable(true);
+            tile.setContentDescription(label);
+            HostPointerIcons.setHand(tile);
+            tile.setOnClickListener(ignored -> click.run());
+            if (iv != null) {
+                LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(dp(c, 15), dp(c, 15));
+                ilp.setMarginEnd(dp(c, 5));
+                tile.addView(iv, ilp);
+            }
+            tile.addView(tv, new LinearLayout.LayoutParams(-2, -2));
+            cell(row, tile, 6);
+            return;
+        }
         TextView tile = WorkbenchUi.text(c, label, 12, WorkbenchTokens.SECONDARY);
         tile.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         tile.setGravity(Gravity.CENTER);

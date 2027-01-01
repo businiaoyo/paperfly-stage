@@ -2092,8 +2092,8 @@ final class AppPanel extends Dialog {
 
         private void styleFilterPill(TextView pill, boolean active) {
             pill.setSelected(active);
-            pill.setTextColor(active ? WorkbenchTokens.INK : WorkbenchTokens.TERTIARY);
-            pill.setBackground(WorkbenchUi.touch(ui, active ? WorkbenchTokens.ACTIVE_TILE : 0, 999));
+            pill.setTextColor(active ? WorkbenchTokens.ON_ACCENT : WorkbenchTokens.TERTIARY);
+            pill.setBackground(WorkbenchUi.touch(ui, active ? WorkbenchTokens.ACCENT : 0, 999));
         }
     }
 

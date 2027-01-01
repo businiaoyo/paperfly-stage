@@ -248,6 +248,18 @@ public final class StageMenuPresentationTest {
         assertEquals(StageMenuPresentation.RailPosition.BOTTOM, StageMenuPresentation.RailPosition.resolve(right, true));
     }
 
+    @Test public void compactHorizontalToolHidesDecorativeIconWhenLabelNeedsWidth() {
+        // 600dp two-column menu: ~76dp inner width per tool (88dp tile - 12dp horizontal padding), 20dp icon allowance.
+        assertTrue("Default 4-char CJK label fits with decorative icon",
+                StageModeControls.compactToolFitsIcon(76f, 48f, 20f));
+        assertFalse("Enlarged font CJK label hides icon to avoid premature ellipsis",
+                StageModeControls.compactToolFitsIcon(76f, 62f, 20f));
+        assertFalse("Longer English/Japanese label hides icon to reclaim 20dp for text",
+                StageModeControls.compactToolFitsIcon(76f, 68f, 20f));
+        assertTrue("Exact boundary width retains icon",
+                StageModeControls.compactToolFitsIcon(76f, 56f, 20f));
+    }
+
     private static List<StageMenuPresentation.Command> commands(List<StageMenuPresentation.Row> rows) {
         List<StageMenuPresentation.Command> result = new ArrayList<>();
         for (StageMenuPresentation.Row row : rows) result.add(row.command);

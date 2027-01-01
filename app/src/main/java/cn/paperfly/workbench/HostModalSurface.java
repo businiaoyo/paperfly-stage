@@ -105,12 +105,16 @@ final class HostModalSurface {
         place(width,height,safe,anchor,centerAnchor,false);
     }
     void place(int width,int height,Rect safe,View anchor,boolean centerAnchor,boolean centerBelowAnchor){
+        place(width,height,safe,anchor,centerAnchor,centerBelowAnchor,16);
+    }
+    void place(int width,int height,Rect safe,View anchor,boolean centerAnchor,boolean centerBelowAnchor,int verticalGapDp){
         int gap=WorkbenchUi.dp(panel.getContext(),16);
+        int vGap=WorkbenchUi.dp(panel.getContext(),Math.max(0,verticalGapDp));
         FrameLayout.LayoutParams lp=(FrameLayout.LayoutParams)panel.getLayoutParams();
         int x,y;
         if(positioned&&placedSafe.equals(safe)){
             x=Math.max(safe.left+gap,Math.min(lp.leftMargin,safe.right-width-gap));
-            y=Math.max(safe.top+gap,Math.min(lp.topMargin,safe.bottom-height-gap));
+            y=Math.max(safe.top+vGap,Math.min(lp.topMargin,safe.bottom-height-vGap));
         }else{
             x=safe.left+(safe.width()-width)/2;y=safe.top+(safe.height()-height)/2;
             if(anchor!=null&&anchor.isAttachedToWindow()&&anchor.isShown()&&anchor.getWidth()>0&&anchor.getHeight()>0){
@@ -125,17 +129,17 @@ final class HostModalSurface {
                     int cx=a[0]+aw/2-o[0];
                     int cy=a[1]+ah/2-o[1];
                     x=Math.max(safe.left+gap,Math.min(cx-width/2,safe.right-width-gap));
-                    y=Math.max(safe.top+gap,Math.min(cy-height/2,safe.bottom-height-gap));
+                    y=Math.max(safe.top+vGap,Math.min(cy-height/2,safe.bottom-height-vGap));
                 }else{
                     int belowY=a[1]+ah-o[1]+gap/2;
                     int aboveY=a[1]-o[1]-height-gap/2;
-                    if(belowY+height>safe.bottom-gap&&aboveY>=safe.top+gap){
+                    if(belowY+height>safe.bottom-vGap&&aboveY>=safe.top+vGap){
                         x=Math.max(safe.left+gap,Math.min(a[0]-o[0]+(aw-width)/2,safe.right-width-gap));
                         y=aboveY;
                     }else{
                         int rawX=centerBelowAnchor?a[0]-o[0]+(aw-width)/2:a[0]-o[0];
                         x=Math.max(safe.left+gap,Math.min(rawX,safe.right-width-gap));
-                        y=Math.max(safe.top+gap,Math.min(belowY,safe.bottom-height-gap));
+                        y=Math.max(safe.top+vGap,Math.min(belowY,safe.bottom-height-vGap));
                     }
                 }
             }
