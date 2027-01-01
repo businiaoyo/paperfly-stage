@@ -812,8 +812,25 @@ final class LiveWindowEngine {
         return root.topActivity != null && SpatialDisplayPolicy.matchesStage(
                 taskId, ownerUser, BuildConfig.APPLICATION_ID, root.id, root.userId, root.visible,
                 root.topActivity.getPackageName(), root.topActivity.getClassName())
-                && (root.displayId == 0 || (!windows.containsKey(root.displayId)
-                && StageExternalDisplay.authorized(context, root.displayId)));
+                && isAllowedHostDisplay(root.displayId);
+    }
+
+    /** Display 0, wired external displays, and trusted/public virtual displays used by extended screens. */
+    private boolean isAllowedHostDisplay(int displayId) {
+        if (displayId == 0) return true;
+        if (displayId < 0 || windows.containsKey(displayId)) return false;
+        if (StageExternalDisplay.authorized(context, displayId)) return true;
+        try {
+            android.hardware.display.DisplayManager dm =
+                    context.getSystemService(android.hardware.display.DisplayManager.class);
+            android.view.Display display = dm == null ? null : dm.getDisplay(displayId);
+            if (display == null || !display.isValid() || display.getState() != android.view.Display.STATE_ON) {
+                return false;
+            }
+            return (display.getFlags() & android.view.Display.FLAG_PRIVATE) == 0;
+        } catch (RuntimeException error) {
+            return false;
+        }
     }
 
     private static WorkbenchService.CommandResult launchWithLauncherFlags(ComponentName launcher, int user,
@@ -2907,11 +2924,8 @@ final class LiveWindowEngine {
     }
 
     private boolean isHostVisible(LiveTaskCompat tasks) throws ReflectiveOperationException {
-        for (LiveTaskCompat.Root candidate : tasks.rootsOnDisplay(0)) {
-            if (isVisibleHost(candidate, host)) return true;
-        }
-        if (Build.VERSION.SDK_INT >= 31) for (LiveTaskCompat.Root candidate : tasks.roots()) {
-            if (candidate.displayId > 0 && isVisibleHost(candidate, host)) return true;
+        for (LiveTaskCompat.Root candidate : tasks.roots()) {
+            if (candidate.displayId >= 0 && isVisibleHost(candidate, host)) return true;
         }
         return false;
     }
