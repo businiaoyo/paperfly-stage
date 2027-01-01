@@ -8607,12 +8607,15 @@ public final class StageActivity extends Activity {
             public void openCanvasOverview(){toggleOpenCanvasOverview();}
             public void moreSettings(){showMoreSettings(anchor);}
             public void transferShelf(){if(!ending&&transferController!=null)transferController.showShelf();}
+            public boolean isTransferShelfEnabled(){return transferController==null||transferController.isShelfEnabled();}
+            public int transferShelfCount(){return transferController==null?0:transferController.shelfCount();}
+            public void setTransferShelfEnabled(boolean enabled){if(!ending&&transferController!=null)transferController.setShelfEnabled(enabled);}
             public void keepScreenOn(){showScreenOnPicker(anchor,()->windowMenu(anchor),"主菜单");}
             public void powerOverlay(){setPowerOverlayEnabled(!powerOverlayEnabled,true);}
             public void dock(){dockSettings(anchor,()->windowMenu(anchor),"主菜单");}public void shortcuts(){showShortcuts(anchor,()->windowMenu(anchor),"主菜单");}
             public void back(){if(w!=null)sendBack(w);}public void fullscreen(){setFullscreen(!presentation.workspaceFullscreen());}
             public void combinations(){manageWorkspaces(anchor,()->windowMenu(anchor),"主菜单");}public void appearance(){editStyle(anchor,()->windowMenu(anchor),"主菜单");}
-            public void memory(){showMemory(anchor,()->windowMenu(anchor));}public void remove(){if(w!=null)StageActivity.this.remove(w);}public void exit(){returnHome();}
+            public void memory(){showMemory(anchor,()->windowMenu(anchor));}public void exit(){returnHome();}
         });
         stageMenuDialog=dialog;showWorkbenchDialog(dialog);renderMemory();renderPower();scheduleMemory(MemorySamplingPolicy.Trigger.OPEN,false);schedulePower(true);
     }

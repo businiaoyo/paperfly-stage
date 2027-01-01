@@ -216,7 +216,7 @@ final class DividerActionMenu {
         LinearLayout pill = new LinearLayout(c);
         pill.setGravity(Gravity.CENTER);
         pill.setPadding(dp(c, 8), 0, dp(c, 8), 0);
-        pill.setBackground(WorkbenchUi.touchBorder(c, WorkbenchUi.DANGER_SURFACE, 0x38ff8a80, 11));
+        pill.setBackground(WorkbenchUi.touch(c, WorkbenchTokens.ELEVATED, 11));
         pill.setFocusable(true);
         pill.setContentDescription("关闭 " + pane.name);
         pill.addView(WorkbenchUi.icon(c, WorkbenchIcon.Kind.CLOSE, WorkbenchUi.DANGER),

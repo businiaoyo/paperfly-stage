@@ -1098,15 +1098,22 @@ final class TransferDragController implements VirtualDisplayDragCatcher.Listener
 
     int shelfCount() { return shelf.enabled() ? shelf.size() : 0; }
 
+    boolean isShelfEnabled() { return shelf.enabled(); }
+
+    void setShelfEnabled(boolean enabled) {
+        if (destroyed) return;
+        shelf.setEnabled(enabled);
+        if (!enabled) overlay.hide();
+        notifyShelfChanged();
+    }
+
     void showShelf() {
         if (destroyed) return;
         cancel();
         state = TransferPolicy.State.ACTION_MENU;
         actionMenu.showShelf(shelf, new TransferShelfPanel.Actions() {
             @Override public void setShelfEnabled(boolean enabled) {
-                shelf.setEnabled(enabled);
-                if (!enabled) overlay.hide();
-                notifyShelfChanged();
+                TransferDragController.this.setShelfEnabled(enabled);
             }
             @Override public boolean headerTarget() { return overlay.headerBottom() > 0; }
             @Override public boolean contentGrabEnabled() { return deepPressConfig.enabled; }

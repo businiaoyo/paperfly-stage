@@ -231,17 +231,13 @@ final class StageMenuPresentation {
 
         boolean isFloatingDock() { return command == Command.HIDE_DOCK || command == Command.REVEAL_DOCK; }
         boolean activeBackground() { return toggle && checked && enabled; }
-        int backgroundColor() { return activeBackground() ? WorkbenchUi.STATUS_ON_BG : WorkbenchUi.TILE; }
-        int borderColor() {
-            if (activeBackground()) return 0x665ce0a0;
-            if (warmHint && enabled) return WARN_BORDER;
-            return WorkbenchUi.LINE;
-        }
-        int iconColor() { return activeBackground() ? WorkbenchUi.SUCCESS : WorkbenchUi.INK; }
-        int labelColor() { return activeBackground() ? WorkbenchUi.SUCCESS : WorkbenchUi.INK; }
-        int subtitleColor() { return WorkbenchUi.MUTED_READABLE; }
-        int badgeFillColor() { return activeBackground() ? WorkbenchUi.STATUS_ON_BG : 0x1cffffff; }
-        int badgeTextColor() { return activeBackground() ? WorkbenchUi.SUCCESS : (warmHint ? WorkbenchUi.SCOPE_INK : WorkbenchUi.MUTED_READABLE); }
+        int backgroundColor() { return activeBackground() ? WorkbenchTokens.ACTIVE_TILE : WorkbenchTokens.GROUP; }
+        int borderColor() { return WorkbenchTokens.HAIRLINE; }
+        int iconColor() { return activeBackground() ? WorkbenchTokens.INK : WorkbenchTokens.SECONDARY; }
+        int labelColor() { return WorkbenchTokens.INK; }
+        int subtitleColor() { return WorkbenchTokens.SECONDARY; }
+        int badgeFillColor() { return activeBackground() ? WorkbenchTokens.ACTIVE_TILE : WorkbenchTokens.GROUP; }
+        int badgeTextColor() { return activeBackground() ? WorkbenchTokens.INK : WorkbenchTokens.TERTIARY; }
 
         String contentDescription(String description) {
             String detail = description != null && !description.isEmpty() ? description : (subtitle != null ? subtitle : "");
@@ -376,8 +372,7 @@ final class StageMenuPresentation {
             heroRows = this.mode == WorkspaceMode.ONE_STEP ? Arrays.asList(active, full) : Arrays.asList(full, dock);
         }
         quickActionRows = Arrays.asList(entry(Command.APP_COMBINATIONS, "应用组合"),
-                entry(Command.SCENE_PRESETS, "场景预设"), entry(Command.TRANSFER_SHELF, "暂存架"),
-                entry(Command.MORE_SETTINGS, "全部设置"));
+                entry(Command.SCENE_PRESETS, "场景预设"), entry(Command.MORE_SETTINGS, "全部设置"));
 
         // This directory is independent of shortcut choices, including unavailable legacy slots.
         List<Row> settings = new ArrayList<>();
@@ -487,18 +482,23 @@ final class StageMenuPresentation {
                 ? (fullscreen ? "已隐藏顶部状态栏" : "隐藏顶部状态栏")
                 : fullscreenDescription(fullscreen);
         return new Row(Command.WORKSPACE_FULLSCREEN, label,
-                fullscreen ? "已开" : "关", sub,
+                fullscreen ? "已开" : "已关", sub,
                 true, fullscreen, hasApp || fullscreen, false);
+    }
+
+    static Row transferShelfRow(boolean enabled, int count) {
+        String badge = !enabled ? "已关" : (count > 0 ? count + " 项" : "空");
+        return new Row(Command.TRANSFER_SHELF, "暂存架", badge, null, true, enabled, true, false);
     }
 
     private static Row dockVisibleRow(boolean visible) {
         // Fullscreen hides only the persistent Dock. Its floating counterpart stays available.
-        return new Row(Command.DOCK_VISIBLE, "底栏 Dock", true, visible);
+        return new Row(Command.DOCK_VISIBLE, "底栏 Dock", visible ? "已开" : "已关", null, true, visible, true, false);
     }
 
     static Row powerOverlayRow(boolean powerOverlay) {
         return new Row(Command.POWER_OVERLAY, "功耗浮标",
-                powerOverlay ? "已开" : "关",
+                powerOverlay ? "已开" : "已关",
                 powerOverlay ? "角落显示实时功耗温度" : "点此开启悬浮监测",
                 true, powerOverlay, true, false);
     }

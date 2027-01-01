@@ -41,9 +41,9 @@ final class DesktopWindowMenu {
                        BooleanSupplier valid, Runnable rememberRatio, Consumer<Boolean> changed) {
         Context c = menu.getContext();
         LinearLayout strip = new LinearLayout(c);
-        strip.setBackground(WorkbenchUi.segmentedTrack(c, 13));
+        strip.setBackground(WorkbenchUi.segmentedTrack(c, 12));
         strip.setBaselineAligned(false);
-        int pad = dp(c, 4);
+        int pad = dp(c, 3);
         strip.setPadding(pad, pad, pad, pad);
         Consumer<Boolean> resized = sizeChanged -> {
             rememberRatio.run();
@@ -100,19 +100,20 @@ final class DesktopWindowMenu {
     }
 
     private static View ratioCell(Context c, Preset preset, boolean selected) {
-        int ink = selected ? WorkbenchUi.ON_ACCENT : WorkbenchUi.INK;
+        int ink = selected ? WorkbenchTokens.INK : WorkbenchTokens.SECONDARY;
         LinearLayout cell = WorkbenchUi.column(c);
         cell.setGravity(Gravity.CENTER);
         cell.setPadding(0, dp(c, 8), 0, dp(c, 7));
         cell.setFocusable(true);
         cell.setSelected(selected);
         cell.setContentDescription("窗口比例 " + preset.label);
-        cell.setBackground(WorkbenchUi.touch(c, selected ? WorkbenchUi.ACCENT : 0, 9));
+        cell.setBackground(WorkbenchUi.segment(c, selected, 9));
+        HostPointerIcons.setHand(cell);
 
         FrameLayout icon = new FrameLayout(c);
         View outline = new View(c);
-        GradientDrawable shape = WorkbenchUi.shape(c, selected ? 0x12000000 : 0x12ffffff, 3);
-        shape.setStroke(Math.max(1, dp(c, 1.35f)), ink);
+        GradientDrawable shape = WorkbenchUi.shape(c, selected ? 0x16ffffff : 0x0cffffff, 3);
+        shape.setStroke(Math.max(1, dp(c, 1.3f)), ink);
         outline.setBackground(shape);
         int side = dp(c, 19);
         icon.addView(outline, new FrameLayout.LayoutParams(
@@ -145,7 +146,7 @@ final class DesktopWindowMenu {
     private static void bindLock(Action button, boolean locked) {
         bindAction(button, locked ? "已锁定" : "锁定比例",
                 locked ? WorkbenchIcon.Kind.LOCK : WorkbenchIcon.Kind.UNLOCK, locked,
-                WorkbenchUi.ON_ACCENT, WorkbenchUi.ACCENT);
+                WorkbenchTokens.INK, WorkbenchTokens.ACTIVE_TILE);
         button.setContentDescription(locked ? "解除比例锁定" : "锁定比例");
     }
 

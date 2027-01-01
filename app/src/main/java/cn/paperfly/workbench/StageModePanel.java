@@ -73,12 +73,12 @@ final class StageModePanel {
         valLp.topMargin = WorkbenchUi.dp(c, 2);
         policyLeft.addView(policyValue, valLp);
 
-        TextView backDefaultBtn = WorkbenchUi.text(c, "回到默认", 12, WorkbenchUi.SCOPE_INK);
+        TextView backDefaultBtn = WorkbenchUi.text(c, "回到默认", 12, WorkbenchTokens.INK);
         backDefaultBtn.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         backDefaultBtn.setGravity(Gravity.CENTER);
         backDefaultBtn.setMinimumHeight(WorkbenchUi.dp(c, 36));
         backDefaultBtn.setPadding(WorkbenchUi.dp(c, 12), WorkbenchUi.dp(c, 6), WorkbenchUi.dp(c, 12), WorkbenchUi.dp(c, 6));
-        backDefaultBtn.setBackground(WorkbenchUi.touchBorder(c, WorkbenchUi.SCOPE_BG, 0x4d7bc9f0, 99));
+        backDefaultBtn.setBackground(WorkbenchUi.touch(c, WorkbenchTokens.ACTIVE_TILE, 999));
         backDefaultBtn.setFocusable(true);
         backDefaultBtn.setContentDescription("立即切换回默认工作台模式");
         LinearLayout.LayoutParams backDefLp = new LinearLayout.LayoutParams(-2, -2);
@@ -198,17 +198,16 @@ final class StageModePanel {
         row.setGravity(Gravity.CENTER_VERTICAL);
         row.setMinimumHeight(WorkbenchUi.dp(c, 64));
         row.setPadding(WorkbenchUi.dp(c, 12), WorkbenchUi.dp(c, 10), WorkbenchUi.dp(c, 10), WorkbenchUi.dp(c, 10));
-        row.setBackground(WorkbenchUi.touchBorder(c,
-                selected ? 0x28ffffff : WorkbenchUi.TILE,
-                selected ? 0x66ffffff : WorkbenchUi.LINE, 16));
+        row.setBackground(WorkbenchUi.touch(c,
+                selected ? WorkbenchTokens.ACTIVE_TILE : WorkbenchTokens.GROUP, 16));
         row.setFocusable(true);
         row.setSelected(selected);
 
         FrameLayout iconBox = new FrameLayout(c);
         iconBox.setBackground(WorkbenchUi.shape(c,
-                selected ? WorkbenchUi.STATUS_ON_BG : 0x1affffff, 12));
+                selected ? 0x24ffffff : 0x12ffffff, 12));
         ImageView icon = WorkbenchUi.icon(c, iconFor(spec.mode),
-                selected ? WorkbenchUi.SUCCESS : WorkbenchUi.INK);
+                selected ? WorkbenchTokens.INK : WorkbenchTokens.SECONDARY);
         iconBox.addView(icon, new FrameLayout.LayoutParams(
                 WorkbenchUi.dp(c, 20), WorkbenchUi.dp(c, 20), Gravity.CENTER));
         row.addView(iconBox, new LinearLayout.LayoutParams(
@@ -265,7 +264,7 @@ final class StageModePanel {
         starBtn.addView(starIcon, new LinearLayout.LayoutParams(
                 WorkbenchUi.dp(c, 14), WorkbenchUi.dp(c, 14)));
 
-        TextView starLabel = WorkbenchUi.text(c, "默认", 11, WorkbenchUi.SUCCESS);
+        TextView starLabel = WorkbenchUi.text(c, "默认", 11, WorkbenchTokens.INK);
         starLabel.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         starLabel.setMaxLines(1);
         LinearLayout.LayoutParams starLabelLp = new LinearLayout.LayoutParams(-2, -2);
@@ -310,14 +309,14 @@ final class StageModePanel {
             starBtn.setSelected(isDefault);
             if (isDefault) {
                 starBtn.setPadding(WorkbenchUi.dp(c, 9), WorkbenchUi.dp(c, 6), WorkbenchUi.dp(c, 9), WorkbenchUi.dp(c, 6));
-                starBtn.setBackground(WorkbenchUi.touchBorder(c, WorkbenchUi.STATUS_ON_BG, 0x665ce0a0, 99));
-                starIcon.setImageDrawable(new WorkbenchIcon(WorkbenchIcon.Kind.STAR_FILLED, WorkbenchUi.SUCCESS));
+                starBtn.setBackground(WorkbenchUi.touch(c, WorkbenchTokens.ACTIVE_TILE, 999));
+                starIcon.setImageDrawable(new WorkbenchIcon(WorkbenchIcon.Kind.STAR_FILLED, WorkbenchTokens.INK));
                 starLabel.setVisibility(View.VISIBLE);
                 starHit.setContentDescription(spec.label + "，当前默认启动模式");
             } else {
                 starBtn.setPadding(WorkbenchUi.dp(c, 8), WorkbenchUi.dp(c, 6), WorkbenchUi.dp(c, 8), WorkbenchUi.dp(c, 6));
-                starBtn.setBackground(WorkbenchUi.touchBorder(c, 0x0effffff, 0x24ffffff, 99));
-                starIcon.setImageDrawable(new WorkbenchIcon(WorkbenchIcon.Kind.STAR, WorkbenchUi.MUTED));
+                starBtn.setBackground(WorkbenchUi.touch(c, 0x0effffff, 999));
+                starIcon.setImageDrawable(new WorkbenchIcon(WorkbenchIcon.Kind.STAR, WorkbenchTokens.TERTIARY));
                 starLabel.setVisibility(View.GONE);
                 starHit.setContentDescription("将" + spec.label + "设为默认启动模式");
             }

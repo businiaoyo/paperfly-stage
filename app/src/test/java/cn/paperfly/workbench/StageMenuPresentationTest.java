@@ -31,7 +31,7 @@ public final class StageMenuPresentationTest {
                 ScreenOnMode.PRIMARY, true, true, WorkspaceStyle.DEFAULT, false, slots, true);
     }
 
-    @Test public void everyModeHasTwoWorkspaceCardsAndTheSameFourTools() {
+    @Test public void everyModeHasTwoWorkspaceCardsAndThreeBottomNavTools() {
         for (WorkspaceMode mode : WorkspaceMode.values()) {
             var menu = menu(mode, MenuSlots.DEFAULT);
             assertEquals(WorkspaceModeSpec.of(mode).label, menu.modeRow().label);
@@ -42,12 +42,27 @@ public final class StageMenuPresentationTest {
                 default -> List.of(WORKSPACE_FULLSCREEN, DOCK_VISIBLE);
             };
             assertEquals(expected, commands(menu.heroRows()));
-            assertEquals(List.of(APP_COMBINATIONS, SCENE_PRESETS, TRANSFER_SHELF, MORE_SETTINGS),
+            assertEquals(List.of(APP_COMBINATIONS, SCENE_PRESETS, MORE_SETTINGS),
                     commands(menu.quickActionRows()));
             assertEquals(mode == WorkspaceMode.STAGE, menu.showsStageDirectControls());
             assertEquals(mode == WorkspaceMode.STAGE || mode == WorkspaceMode.ONE_STEP,
                     commands(menu.moreRows()).contains(SPLIT_CARD));
         }
+    }
+
+    @Test public void transferShelfRowReflectsEnabledStateAndItemCount() {
+        var disabled = StageMenuPresentation.transferShelfRow(false, 3);
+        assertEquals(TRANSFER_SHELF, disabled.command);
+        assertFalse(disabled.checked);
+        assertEquals("已关", disabled.badge);
+
+        var empty = StageMenuPresentation.transferShelfRow(true, 0);
+        assertTrue(empty.checked);
+        assertEquals("空", empty.badge);
+
+        var populated = StageMenuPresentation.transferShelfRow(true, 2);
+        assertTrue(populated.checked);
+        assertEquals("2 项", populated.badge);
     }
 
     @Test public void legacySlotsCannotReintroduceAnyWindowActionsOrHideSettings() {
@@ -198,14 +213,14 @@ public final class StageMenuPresentationTest {
         assertFalse(StageMenuPresentation.useTwoColumnLayout(1024, 640));
     }
 
-    @Test public void checkedButDisabledStateCardDoesNotUseAccent() {
+    @Test public void checkedButDisabledStateCardDoesNotUseActiveHighlight() {
         StageMenuPresentation.Row row = new StageMenuPresentation.Row(
                 StageMenuPresentation.Command.WORKSPACE_FULLSCREEN, "工作台全屏", "已开", "已铺满", true, true, false, false);
         assertFalse(row.activeBackground());
-        assertEquals(WorkbenchUi.TILE, row.backgroundColor());
-        assertEquals(WorkbenchUi.LINE, row.borderColor());
-        assertEquals(WorkbenchUi.INK, row.iconColor());
-        assertEquals(WorkbenchUi.INK, row.labelColor());
+        assertEquals(WorkbenchTokens.GROUP, row.backgroundColor());
+        assertEquals(WorkbenchTokens.HAIRLINE, row.borderColor());
+        assertEquals(WorkbenchTokens.SECONDARY, row.iconColor());
+        assertEquals(WorkbenchTokens.INK, row.labelColor());
     }
 
     @Test public void memorySummaryFormatsAvailableAndTotalSystemMemory() {

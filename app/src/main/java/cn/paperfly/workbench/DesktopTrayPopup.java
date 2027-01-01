@@ -196,8 +196,8 @@ final class DesktopTrayPopup {
 
         if (prefs.placement(Item.SCREENSHOT) != Placement.HIDDEN) {
             addTile(c, tiles, "截图", externalActive ? "外屏" : "需外屏",
-                    externalActive ? WorkbenchUi.SUCCESS : WorkbenchUi.MUTED,
-                    externalActive ? WorkbenchUi.STATUS_ON_BG : 0,
+                    externalActive ? WorkbenchTokens.INK : WorkbenchTokens.TERTIARY,
+                    externalActive ? WorkbenchTokens.ACTIVE_TILE : 0,
                     () -> dialog.runAfterDismiss(actions::onScreenshot));
         }
 

@@ -46,7 +46,7 @@ final class StageMorePanel {
     static WorkbenchDialog create(Activity activity, View anchor, List<StageMenuPresentation.Row> rows,
                                   StageSettingsSpec.Summary summary, Actions actions, Runnable onBack) {
         WorkbenchDialog dialog = new WorkbenchDialog(activity, "全部设置",
-                null, 460).panelSurface();
+                null, 412).panelSurface();
         if (anchor != null) dialog.anchoredTo(anchor);
         if (onBack != null) dialog.backAction("主菜单", onBack);
 
@@ -100,13 +100,14 @@ final class StageMorePanel {
                         java.util.function.IntConsumer select, boolean divider) {
         var c = group.getContext();
         LinearLayout box = WorkbenchUi.column(c);
-        int pad = WorkbenchUi.dp(c, 12);
-        box.setPadding(pad, pad, pad, pad);
-        box.addView(WorkbenchUi.text(c, title, 14, WorkbenchUi.INK));
-        WorkbenchUi.space(box, 7);
+        box.setPadding(WorkbenchUi.dp(c, 13), WorkbenchUi.dp(c, 11), WorkbenchUi.dp(c, 13), WorkbenchUi.dp(c, 12));
+        var heading = WorkbenchUi.text(c, title, 13.5f, WorkbenchTokens.INK);
+        heading.setTypeface(android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL));
+        box.addView(heading);
+        WorkbenchUi.space(box, 8);
         box.addView(new WorkbenchUi.Choices(c, labels, index, select), -1, -2);
         group.addView(box);
-        if (divider) dialog.groupDivider(group);
+        if (divider) dialog.groupDividerFull(group);
     }
 
     static WorkbenchDialog screenOnPicker(Activity activity, ScreenOnMode current, Consumer<ScreenOnMode> select) {
