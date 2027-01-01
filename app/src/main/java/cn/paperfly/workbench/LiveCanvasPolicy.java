@@ -46,6 +46,13 @@ final class LiveCanvasPolicy {
         return sdk >= 36 && ("xiaomi".equalsIgnoreCase(manufacturer) || "redmi".equalsIgnoreCase(manufacturer));
     }
 
+    // WM can acknowledge the new size before SurfaceFlinger applies the old
+    // centered projection. Keep the detached interval bounded on the resize worker.
+    static long remainingProjectionWaitMs(long elapsedMs,int sdk) {
+        long budget = sdk >= 37 ? 48L : 24L;
+        return Math.max(0L,budget-Math.max(0L,elapsedMs));
+    }
+
     /**
      * WindowManager transition type used when revealing a hidden or adopted task on HyperOS 4+.
      * {@code TRANSIT_CHANGE} runs Shell's finish transaction to restore task leash alpha without
@@ -88,6 +95,13 @@ final class LiveCanvasPolicy {
                 && "com.tencent.mm".equals(packageName);
     }
 
+    // An unfocused Android 16 task restored from the background can keep display 0's
+    // system bars until the first touch. A real task-level inset already triggers a refresh.
+    static boolean refreshInsetsOnResume(int sdk, boolean fromBackground, boolean stableCanvas,
+                                         boolean hasStatusBarInset) {
+        return sdk == 36 && fromBackground && !stableCanvas && !hasStatusBarInset;
+    }
+
     /**
      * In Honor MagicWindow landscape, WeChat's left {@code LauncherUI} TaskFragment carries a
      * {@code PORTRAIT} override configuration and reads portrait {@code status_bar_height}
@@ -127,6 +141,59 @@ final class LiveCanvasPolicy {
      * If task termination already killed/removed the task ({@code !needsFallbackHandoff}), the dead
      * task cannot pollute Display 0 and the display may be released safely.
      */
+    interface CheckedAction {
+        void run() throws Exception;
+    }
+
+    interface BooleanConsumer {
+        void accept(boolean value);
+    }
+
+    interface BooleanSupplier {
+        boolean getAsBoolean();
+    }
+
+    /**
+     * Runs the Android 10/11 detach -> resize -> reattach sequence with independent IME restoration
+     * and recovery when a prior reattach failed while the surface is still valid.
+     */
+    static void runLegacyResizeReattach(boolean currentlyAttached, BooleanSupplier surfaceValid,
+                                        CheckedAction detach, CheckedAction pause,
+                                        CheckedAction resize, CheckedAction reattach,
+                                        BooleanConsumer setAttached, Runnable restoreIme) throws Exception {
+        boolean detached = false;
+        Exception primary = null;
+        try {
+            if (currentlyAttached) {
+                detach.run();
+                detached = true;
+                setAttached.accept(false);
+                pause.run();
+            }
+            resize.run();
+        } catch (Exception e) {
+            primary = e;
+            throw e;
+        } finally {
+            try {
+                if ((detached || !currentlyAttached) && surfaceValid.getAsBoolean()) {
+                    try {
+                        reattach.run();
+                        setAttached.accept(true);
+                    } catch (Exception reattachError) {
+                        if (primary != null) {
+                            primary.addSuppressed(reattachError);
+                        } else {
+                            throw reattachError;
+                        }
+                    }
+                }
+            } finally {
+                if (restoreIme != null) restoreIme.run();
+            }
+        }
+    }
+
     static boolean shouldAbortDisplayReleaseOnInsetFailure(boolean insetCleared, boolean needsFallbackHandoff) {
         return !insetCleared && needsFallbackHandoff;
     }

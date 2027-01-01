@@ -96,6 +96,15 @@ final class WorkbenchDialog extends Dialog {
         return this;
     }
     WorkbenchDialog panelSurface(){panel.setBackground(WorkbenchUi.panel(getContext(),22));return this;}
+    void headingAction(String label,String description,Runnable action){
+        Button button=WorkbenchUi.button(getContext(),label,false);
+        button.setContentDescription(description);
+        button.setPadding(dp(12),0,dp(12),0);
+        button.setOnClickListener(v->runAfterDismiss(action));
+        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-2,dp(40));
+        lp.rightMargin=dp(10);
+        heading.addView(button,heading.getChildCount()-1,lp);
+    }
     WorkbenchDialog customSurface(android.graphics.drawable.Drawable background){panel.setBackground(background);return this;}
     WorkbenchDialog menuSurface(){return menuSurface(WorkbenchUi.menuPanel(getContext(),26),false);}
     WorkbenchDialog stageMenuSurface(boolean compact){return menuSurface(WorkbenchUi.panel(getContext(),26),compact);}
@@ -162,6 +171,10 @@ final class WorkbenchDialog extends Dialog {
             header.addView(badge,new LinearLayout.LayoutParams(-2,-2));
         }
         body.addView(header,new LinearLayout.LayoutParams(-1,-2));
+        return settingsCard();
+    }
+    LinearLayout settingsCard(){
+        Context c=getContext();
         LinearLayout card=WorkbenchUi.column(c);
         android.graphics.drawable.GradientDrawable bg=WorkbenchUi.shape(c,WorkbenchUi.GROUP_CARD,16);
         bg.setStroke(Math.max(1,dp(.75f)),WorkbenchUi.LINE);
@@ -223,6 +236,7 @@ final class WorkbenchDialog extends Dialog {
             row.addView(WorkbenchUi.icon(c,WorkbenchIcon.Kind.NEXT,WorkbenchUi.MUTED_READABLE),arrowLp);
         }
         if(action!=null){
+            HostPointerIcons.setHand(row);
             row.setOnClickListener(v->{
                 if(dismissOnClick)runAfterDismiss(action);
                 else action.run();
@@ -252,6 +266,7 @@ final class WorkbenchDialog extends Dialog {
         row.setFocusable(enabled);
         row.setEnabled(enabled);
         row.setAlpha(enabled?1f:.48f);
+        HostPointerIcons.setHand(row,enabled);
         FrameLayout badge=null;
         ImageView iconView=null;
         if(icon!=null){
@@ -345,6 +360,18 @@ final class WorkbenchDialog extends Dialog {
     }
     void divider(){View line=new View(getContext());line.setBackgroundColor(WorkbenchUi.LINE);LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,dp(1));lp.setMargins(dp(12),dp(8),dp(12),dp(8));body.addView(line,lp);}
     /** Stage menus stay in the host window; text editors keep a separate IME-capable window. */
+    // An editor can require a separate phone Dialog window, outside the Activity's
+    // normal dispatch. Route the mouse only. Fingers and IME interaction stay local.
+    @Override public boolean dispatchTouchEvent(MotionEvent event){
+        return forwardMouse(event,false)||super.dispatchTouchEvent(event);
+    }
+    @Override public boolean dispatchGenericMotionEvent(MotionEvent event){
+        return forwardMouse(event,true)||super.dispatchGenericMotionEvent(event);
+    }
+    private boolean forwardMouse(MotionEvent event,boolean generic){
+        return activity instanceof StageActivity stage && stage.forwardDialogMouse(event,generic);
+    }
+
     void preferHostSurface(){if(!hasEditor(panel))hostSurface=new HostModalSurface(activity,panel,this::dismiss,this::fit);}
     void preferHostSurface(android.widget.FrameLayout targetHost){
         if(targetHost==null){preferHostSurface();return;}
@@ -469,8 +496,16 @@ final class WorkbenchDialog extends Dialog {
         if(resized)panel.requestLayout();
     }
     private int dp(float value){return WorkbenchUi.dp(getContext(),value);}
-    private static final class Panel extends LinearLayout {
+    private final class Panel extends LinearLayout {
         int maxHeight=Integer.MAX_VALUE;
+        @Override public PointerIcon onResolvePointerIcon(MotionEvent event,int index){
+            if(!inHost()&&activity instanceof StageActivity stage){
+                PointerIcon icon=stage.dialogMouseIcon(event);
+                if(icon!=null)return icon;
+            }
+            PointerIcon child=super.onResolvePointerIcon(event,index);
+            return child!=null?child:HostPointerIcons.arrow(getContext());
+        }
         Panel(Context c){super(c);}
         @Override protected void onMeasure(int width,int height){int limit=Math.min(maxHeight,View.MeasureSpec.getSize(height));super.onMeasure(width,View.MeasureSpec.makeMeasureSpec(limit,View.MeasureSpec.AT_MOST));}
     }

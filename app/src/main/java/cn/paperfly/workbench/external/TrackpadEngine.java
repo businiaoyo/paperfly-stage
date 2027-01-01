@@ -1,5 +1,6 @@
 package cn.paperfly.workbench.external;
 
+import cn.paperfly.workbench.model.MouseSpeed;
 import cn.paperfly.workbench.model.TrackpadConfig;
 import cn.paperfly.workbench.model.TrackpadConfig.SwipeDirection;
 
@@ -14,6 +15,9 @@ public final class TrackpadEngine {
         void onSecondaryClick(float x, float y);
         void onScroll(float x, float y, float hScroll, float vScroll);
         default void onScrollEnd() {}
+        default void onScrollEnd(boolean cancel) { onScrollEnd(); }
+        /** True when the receiver turns the drag into a native touch swipe with its own fling. */
+        default boolean handlesScrollMomentum() { return false; }
         /** Three fingers in Classic, four in the Mac and compatibility presets. */
         void onShortcutSwipe(SwipeDirection direction);
         /** Scale is relative to the initial span. Phases: begin, update, end, cancel. */
@@ -41,8 +45,11 @@ public final class TrackpadEngine {
 
     private float displayWidth = 1920f, displayHeight = 1080f;
     private float cursorX = 960f, cursorY = 540f;
-    private float padWidth, padHeight, reach = 1f, sensitivity = 1.15f;
+    private float padWidth, padHeight, reach = 1f;
+    private int mouseSpeed = MouseSpeed.DEFAULT;
+    private float sensitivity = ExternalDisplayPolicy.PointerSensitivity.STANDARD.touchpad;
     private boolean naturalScroll = true;
+    private boolean doubleTapDragEnabled = true;
 
     private Gesture gesture = Gesture.IDLE;
     private Drag drag = Drag.NONE;
@@ -100,11 +107,12 @@ public final class TrackpadEngine {
             displayHeight = height;
             updateReach();
         }
-        if (listener != null) listener.onCursorMoved(cursorX, cursorY, isDragging());
+        // A metrics refresh is not a pad gesture. Only real input may reveal
+        // the companion cursor alongside an already attached system mouse.
     }
 
     private void updateReach() {
-        mouse.configure(displayWidth, displayHeight, sensitivity);
+        mouse.configure(displayWidth, displayHeight, mouseSpeed);
         pointer.configure(displayWidth, displayHeight, padWidth, padHeight);
         // Keep the lower reach limit for dragging and the three-finger regrip.
         reach = padWidth > 0 && padHeight > 0
@@ -114,7 +122,11 @@ public final class TrackpadEngine {
 
     public void setSensitivity(float value) {
         sensitivity = clamp(value, 0.5f, 2.2f);
-        mouse.configure(displayWidth, displayHeight, sensitivity);
+    }
+
+    public void setMouseSpeed(int percent) {
+        mouseSpeed = MouseSpeed.normalize(percent);
+        mouse.configure(displayWidth, displayHeight, mouseSpeed);
     }
     public float sensitivity() { return sensitivity; }
     public void setNaturalScroll(boolean natural) {
@@ -126,32 +138,50 @@ public final class TrackpadEngine {
         horizontalMomentum = enabled;
     }
 
-    // Compatibility mode can hold a synthetic touch across the entire glide.
-    // Close that stream just once, including when the last finger lifts late.
-    void stopScroll() {
+    private void finishScroll(boolean cancel) {
         scroll.reset();
         if (!scrollOpen) return;
         scrollOpen = false;
-        if (listener != null) listener.onScrollEnd();
+        if (listener != null) listener.onScrollEnd(cancel);
+    }
+
+    // Compatibility mode can hold a synthetic touch across the scroll stream.
+    // Close that stream just once, including when the last finger lifts late.
+    void stopScroll() {
+        finishScroll(true);
     }
 
     private void releaseScroll(long timeMs, boolean fingerRemains) {
+        if (listener != null && listener.handlesScrollMomentum()) {
+            finishScroll(false);
+            return;
+        }
         if (config.inertia && listener != null && scroll.release(timeMs, horizontalMomentum, fingerRemains)) {
             listener.onRequestFrame();
         } else if (!scroll.running()) {
-            stopScroll();
+            finishScroll(false);
         }
     }
 
     public boolean naturalScroll() { return naturalScroll; }
+    public boolean doubleTapDragEnabled() { return doubleTapDragEnabled; }
+
+    public void setDoubleTapDragEnabled(boolean enabled) {
+        if (doubleTapDragEnabled == enabled) return;
+        doubleTapDragEnabled = enabled;
+        if (!enabled && drag == Drag.DOUBLE_TAP) {
+            gesture = Gesture.IDLE;
+            finishDrag(true);
+        }
+    }
     public float cursorX() { return cursorX; }
     public float cursorY() { return cursorY; }
-    // A physical mouse confined to the phone reports absolute coordinates. Share the
-    // cursor with finger input so the next tap lands exactly where the mouse left it.
-    boolean positionMouse(float x, float y, int width, int height) {
+    // Only the part outside system bars and IME can deliver mouse events to the pad.
+    // Map its two endpoints exactly, keeping the same cursor for the next finger tap.
+    boolean positionMouse(float x, float y, int left, int top, int width, int height) {
         if (width < 2 || height < 2 || gesture != Gesture.IDLE || isDragging()) return false;
-        cursorX = clamp(x / (width - 1) * (displayWidth - 1), 0f, displayWidth - 1);
-        cursorY = clamp(y / (height - 1) * (displayHeight - 1), 0f, displayHeight - 1);
+        cursorX = clamp((x - left) / (width - 1) * (displayWidth - 1), 0f, displayWidth - 1);
+        cursorY = clamp((y - top) / (height - 1) * (displayHeight - 1), 0f, displayHeight - 1);
         lastTap = -1L;
         return true;
     }
@@ -170,6 +200,7 @@ public final class TrackpadEngine {
     }
 
     void resetMouse() { mouse.reset(); }
+    void onMouseHoverExit() { mouse.hoverExit(); }
 
     public boolean isDragging() { return drag != Drag.NONE; }
     boolean interruptedThreeFingerDrag() {
@@ -244,7 +275,7 @@ public final class TrackpadEngine {
         doubleTap = !isDragging() && fingers == 1 && lastTap >= 0L
                 && timeMs - lastTap <= DOUBLE_TAP_MS && nearby(x, y);
         lastTap = -1L;
-        if (doubleTap && listener != null) listener.onRequestWakeup(timeMs + TAP_MS);
+        if (doubleTap && doubleTapDragEnabled && listener != null) listener.onRequestWakeup(timeMs + TAP_MS);
         if (fingers >= 3) acceptChord();
     }
 
@@ -376,7 +407,7 @@ public final class TrackpadEngine {
             if (dropDue != 0L) finishDrag(false);
             // Keep the first right click pending while a second two-finger tap can join.
             if (secondaryDue != 0L && !canJoinTap) emitSecondary();
-            if (count == 3 || doubleTap) {
+            if (count == 3 || (doubleTap && doubleTapDragEnabled)) {
                 gesture = Gesture.DRAG;
                 beginDrag(count == 3 ? Drag.THREE : Drag.DOUBLE_TAP);
             } else if (count == 2 && pinch) {
@@ -491,7 +522,7 @@ public final class TrackpadEngine {
         expirePending(timeMs);
         if (!scroll.running()) return;
         if (scroll.advance(timeMs) && listener != null) listener.onRequestFrame();
-        else stopScroll();
+        else finishScroll(false);
     }
 
     private void expirePending(long timeMs) {
@@ -502,7 +533,7 @@ public final class TrackpadEngine {
             if (timeMs < secondaryDue) {
                 if (listener != null) listener.onRequestWakeup(secondaryDue);
             } else if (gesture == Gesture.IDLE) emitSecondary();
-        } else if (gesture == Gesture.UNDECIDED && doubleTap) {
+        } else if (gesture == Gesture.UNDECIDED && doubleTap && doubleTapDragEnabled) {
             if (timeMs - downTime >= TAP_MS) {
                 gesture = Gesture.DRAG;
                 beginDrag(Drag.DOUBLE_TAP);

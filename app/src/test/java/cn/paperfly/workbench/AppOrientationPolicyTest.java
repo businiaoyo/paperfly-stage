@@ -5,8 +5,51 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
 import org.junit.Test;
+import cn.paperfly.workbench.model.WindowPreferences.ScreenOrientation;
+import cn.paperfly.workbench.model.WorkspaceMode;
 
 public class AppOrientationPolicyTest {
+    @Test public void manualDirectionOnlyAppliesOnUnconstrainedPhonesAndKeepsTheLandscapeSide(){
+        assertTrue(AppOrientationPolicy.directionAvailable(true,false,false));
+        assertFalse(AppOrientationPolicy.directionAvailable(false,false,false));
+        assertFalse(AppOrientationPolicy.directionAvailable(true,true,false));
+        assertFalse(AppOrientationPolicy.directionAvailable(true,false,true));
+        for(boolean nativeWide:new boolean[]{false,true})for(int rotation=0;rotation<4;rotation++){
+            assertEquals(-1,AppOrientationPolicy.Direction.AUTO.target(nativeWide,rotation));
+            int tall=AppOrientationPolicy.Direction.PORTRAIT.target(nativeWide,rotation);
+            assertFalse(AppOrientationPolicy.isLandscapeSurfaceRotation(nativeWide,tall));
+            int wide=AppOrientationPolicy.Direction.LANDSCAPE.target(nativeWide,rotation);
+            assertTrue(AppOrientationPolicy.isLandscapeSurfaceRotation(nativeWide,wide));
+            if(AppOrientationPolicy.isLandscapeSurfaceRotation(nativeWide,rotation))assertEquals(rotation,wide);
+        }
+    }
+
+    @Test public void anAxisSwitchExcludesHalfTurnsAndUnknownRestoreTargets(){
+        assertTrue(AppOrientationPolicy.changesAxis(0,1));
+        assertTrue(AppOrientationPolicy.changesAxis(3,2));
+        assertFalse(AppOrientationPolicy.changesAxis(1,3));
+        assertFalse(AppOrientationPolicy.changesAxis(0,2));
+        assertFalse(AppOrientationPolicy.changesAxis(0,-1));
+        assertFalse(AppOrientationPolicy.changesAxis(-1,0));
+    }
+
+    @Test public void manualRotationKeepsEitherSideAndRespectsSystemWindowLimits() {
+        for (boolean naturalLandscape : new boolean[]{false, true}) {
+            for (int rotation = 0; rotation < 4; rotation++) {
+                boolean landscape = naturalLandscape == (rotation % 2 == 0);
+                assertEquals(landscape ? rotation : naturalLandscape ? 0 : 1, AppOrientationPolicy.manualRotation(
+                        ScreenOrientation.LANDSCAPE, naturalLandscape, rotation, false, false));
+                assertEquals(!landscape ? rotation : naturalLandscape ? 3 : 0, AppOrientationPolicy.manualRotation(
+                        ScreenOrientation.PORTRAIT, naturalLandscape, rotation, false, false));
+                assertEquals(-1, AppOrientationPolicy.manualRotation(
+                        ScreenOrientation.AUTO, naturalLandscape, rotation, false, false));
+                for (ScreenOrientation choice : ScreenOrientation.values()) {
+                    assertEquals(-1, AppOrientationPolicy.manualRotation(choice, naturalLandscape, rotation, true, false));
+                    assertEquals(-1, AppOrientationPolicy.manualRotation(choice, naturalLandscape, rotation, false, true));
+                }
+            }
+        }
+    }
 
     @Test
     public void classifiesStandardScreenOrientationConstants() {
@@ -203,8 +246,34 @@ public class AppOrientationPolicyTest {
     }
 
     @Test
+    public void playerReleasingLandscapeDoesNotRotateAnAlreadyHorizontalPhoneTwice() {
+        int upright = RotationHysteresisPolicy.ROTATION_0;
+        for (int side : new int[]{RotationHysteresisPolicy.ROTATION_90, RotationHysteresisPolicy.ROTATION_270}) {
+            // An in-place player can request portrait on exit, then landscape again on re-creation.
+            assertEquals(side, AppOrientationPolicy.rotationAfterOverrideCleared(
+                    false, AppOrientationPolicy.Request.PORTRAIT, side, side, side));
+            assertEquals(upright, AppOrientationPolicy.rotationAfterOverrideCleared(
+                    false, AppOrientationPolicy.Request.PORTRAIT, side, side, upright));
+            assertEquals(upright, AppOrientationPolicy.rotationAfterOverrideCleared(
+                    false, AppOrientationPolicy.Request.PORTRAIT, side, side, -1));
+        }
+    }
+
+    @Test
+    public void fixedPlayerAndPhysicalHoldCanUseOppositeLandscapeSides() {
+        int left = RotationHysteresisPolicy.ROTATION_90;
+        int right = RotationHysteresisPolicy.ROTATION_270;
+        assertEquals(left, AppOrientationPolicy.rotationAfterOverrideCleared(
+                false, AppOrientationPolicy.Request.PORTRAIT, right, left, right));
+        assertEquals(left, AppOrientationPolicy.rotationAfterOverrideCleared(
+                false, AppOrientationPolicy.Request.PORTRAIT, left, left, right));
+        assertFalse(AppOrientationPolicy.isLandscapeSurfaceRotation(true, -1));
+        assertFalse(AppOrientationPolicy.isLandscapeSurfaceRotation(true, 4));
+    }
+
+    @Test
     public void clearsOverrideBackToPortraitOrHonorsPhysicalLandscapeHold() {
-        // Explicit PORTRAIT request always returns to portrait even if phone was tilted.
+        // When the player rotated a portrait workspace, its explicit exit restores portrait.
         assertEquals(RotationHysteresisPolicy.ROTATION_0,
                 AppOrientationPolicy.rotationAfterOverrideCleared(
                         false, AppOrientationPolicy.Request.PORTRAIT,
@@ -302,7 +371,7 @@ public class AppOrientationPolicyTest {
         assertEquals(-1, guard.sync(
                 RotationHysteresisPolicy.ROTATION_0, 1000L,
                 1116, 2484, 1116, 2484, 3.0f, 3.0f,
-                false, false, true, false, false));
+                false, false, true, false, false, false));
         assertTrue(guard.compactPhone);
         assertFalse(guard.naturalLandscape);
 
@@ -312,7 +381,7 @@ public class AppOrientationPolicyTest {
         int effective = guard.sync(
                 RotationHysteresisPolicy.ROTATION_0, 1200L,
                 2484, 1116, 1116, 2484, 3.0f, 3.0f,
-                false, false, true, true, true);
+                false, false, true, true, true, false);
         assertEquals(RotationHysteresisPolicy.ROTATION_90, effective);
         assertFalse(guard.naturalLandscape);
         assertFalse(guard.letterboxDetected);
@@ -321,7 +390,164 @@ public class AppOrientationPolicyTest {
         assertEquals(RotationHysteresisPolicy.ROTATION_90, guard.sync(
                 RotationHysteresisPolicy.ROTATION_90, 1300L,
                 2484, 1116, 2484, 1116, 3.0f, 3.0f,
-                false, false, true, true, true));
+                false, false, true, true, true, false));
         assertFalse(guard.naturalLandscape);
+    }
+
+    @Test
+    public void multiWindowStageWithVisibleRailBlocksAppLandscapeOverride() {
+        for (int orientation : new int[]{
+                AppOrientationPolicy.SCREEN_ORIENTATION_LANDSCAPE,
+                AppOrientationPolicy.SCREEN_ORIENTATION_REVERSE_LANDSCAPE,
+                AppOrientationPolicy.SCREEN_ORIENTATION_SENSOR_LANDSCAPE,
+                AppOrientationPolicy.SCREEN_ORIENTATION_USER_LANDSCAPE,
+                AppOrientationPolicy.SCREEN_ORIENTATION_LOCKED}) {
+            assertFalse(AppOrientationPolicy.tracksWorkbenchAppOrientation(
+                    WorkspaceMode.STAGE, false, true, 1, 2, false, false, false));
+            assertEquals(AppOrientationPolicy.Request.NONE,
+                    AppOrientationPolicy.resolveWorkbenchAppRequest(
+                            WorkspaceMode.STAGE, false, true, 1, 2, false, false, false, orientation));
+            assertEquals(AppOrientationPolicy.Request.NONE,
+                    AppOrientationPolicy.resolveWorkbenchAppRequest(
+                            WorkspaceMode.STAGE, false, true, 1, 4, false, false, false, orientation));
+        }
+    }
+
+    @Test
+    public void singleCardOrHiddenRailStageHonorsLandscapeAndClearsWhenRailReturns() {
+        // Single card in Stage (no other mini-windows in top/side rail) allows video fullscreen rotation.
+        assertTrue(AppOrientationPolicy.tracksWorkbenchAppOrientation(
+                WorkspaceMode.STAGE, false, true, 1, 1, false, false, false));
+        assertEquals(AppOrientationPolicy.Request.LANDSCAPE,
+                AppOrientationPolicy.resolveWorkbenchAppRequest(
+                        WorkspaceMode.STAGE, false, true, 1, 1, false, false, false,
+                        AppOrientationPolicy.SCREEN_ORIENTATION_LANDSCAPE));
+
+        // Multi-window Stage with enlarged primary or hidden rail also honors landscape override.
+        assertTrue(AppOrientationPolicy.tracksWorkbenchAppOrientation(
+                WorkspaceMode.STAGE, false, true, 1, 3, true, false, false));
+        assertEquals(AppOrientationPolicy.Request.SENSOR_LANDSCAPE,
+                AppOrientationPolicy.resolveWorkbenchAppRequest(
+                        WorkspaceMode.STAGE, false, true, 1, 3, true, false, false,
+                        AppOrientationPolicy.SCREEN_ORIENTATION_SENSOR_LANDSCAPE));
+
+        // Exiting enlarge / showing the rail with 2+ cards immediately clears the app override
+        // and restores portrait when the phone is upright (or keeps physical landscape hold).
+        AppOrientationPolicy.Request cleared = AppOrientationPolicy.resolveWorkbenchAppRequest(
+                WorkspaceMode.STAGE, false, true, 1, 3, false, false, false,
+                AppOrientationPolicy.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
+        assertEquals(AppOrientationPolicy.Request.NONE, cleared);
+        assertEquals(RotationHysteresisPolicy.ROTATION_0,
+                AppOrientationPolicy.rotationAfterOverrideCleared(
+                        false, cleared,
+                        RotationHysteresisPolicy.ROTATION_0,
+                        RotationHysteresisPolicy.ROTATION_90,
+                        RotationHysteresisPolicy.ROTATION_0));
+        assertEquals(RotationHysteresisPolicy.ROTATION_90,
+                AppOrientationPolicy.rotationAfterOverrideCleared(
+                        false, cleared,
+                        RotationHysteresisPolicy.ROTATION_0,
+                        RotationHysteresisPolicy.ROTATION_90,
+                        RotationHysteresisPolicy.ROTATION_90));
+    }
+
+    @Test
+    public void splitOneStepFloatingModesExternalAndInvalidPrimaryNeverRotateHostToLandscape() {
+        // Split / freeform multi-app card in Stage (even alone or rail-hidden).
+        assertEquals(AppOrientationPolicy.Request.NONE,
+                AppOrientationPolicy.resolveWorkbenchAppRequest(
+                        WorkspaceMode.STAGE, false, true, 2, 1, true, false, false,
+                        AppOrientationPolicy.SCREEN_ORIENTATION_LANDSCAPE));
+
+        // One Step with or without pinned top video blocks landscape override.
+        for (boolean videoPinned : new boolean[]{false, true}) {
+            for (int cards : new int[]{1, 3}) {
+                assertFalse(AppOrientationPolicy.tracksWorkbenchAppOrientation(
+                        WorkspaceMode.ONE_STEP, false, true, 1, cards, false, videoPinned, false));
+                assertEquals(AppOrientationPolicy.Request.NONE,
+                        AppOrientationPolicy.resolveWorkbenchAppRequest(
+                                WorkspaceMode.ONE_STEP, false, true, 1, cards, false, videoPinned, false,
+                                AppOrientationPolicy.SCREEN_ORIENTATION_LANDSCAPE));
+            }
+        }
+        // Pinned One Step top video also suppresses WeChat mini-program auto-rotation.
+        assertEquals(AppOrientationPolicy.Request.NONE,
+                AppOrientationPolicy.resolveWorkbenchAppRequest(
+                        WorkspaceMode.ONE_STEP, false, true, 1, 2, false, true, true,
+                        AppOrientationPolicy.SCREEN_ORIENTATION_PORTRAIT));
+        // Without a pinned top video, One Step still honors mini-program upright protection.
+        assertEquals(AppOrientationPolicy.Request.MINI_PROGRAM_PORTRAIT,
+                AppOrientationPolicy.resolveWorkbenchAppRequest(
+                        WorkspaceMode.ONE_STEP, false, true, 1, 2, false, false, true,
+                        AppOrientationPolicy.SCREEN_ORIENTATION_PORTRAIT));
+
+        // All floating-control multi-window modes never drive host rotation.
+        for (WorkspaceMode mode : new WorkspaceMode[]{
+                WorkspaceMode.PARALLEL, WorkspaceMode.WORKBENCH_WINDOWS,
+                WorkspaceMode.OPEN_CANVAS, WorkspaceMode.PC_DESKTOP, WorkspaceMode.SPATIAL_CANVAS}) {
+            assertEquals(AppOrientationPolicy.Request.NONE,
+                    AppOrientationPolicy.resolveWorkbenchAppRequest(
+                            mode, false, true, 1, 1, true, false, false,
+                            AppOrientationPolicy.SCREEN_ORIENTATION_LANDSCAPE));
+            assertEquals(AppOrientationPolicy.Request.NONE,
+                    AppOrientationPolicy.resolveWorkbenchAppRequest(
+                            mode, false, true, 1, 1, true, false, true,
+                            AppOrientationPolicy.SCREEN_ORIENTATION_PORTRAIT));
+        }
+
+        // External stage session and invalid/unready primary windows never rotate the local host.
+        assertEquals(AppOrientationPolicy.Request.NONE,
+                AppOrientationPolicy.resolveWorkbenchAppRequest(
+                        WorkspaceMode.STAGE, true, true, 1, 1, true, false, false,
+                        AppOrientationPolicy.SCREEN_ORIENTATION_LANDSCAPE));
+        assertEquals(AppOrientationPolicy.Request.NONE,
+                AppOrientationPolicy.resolveWorkbenchAppRequest(
+                        WorkspaceMode.STAGE, true, true, 1, 1, true, false, true,
+                        AppOrientationPolicy.SCREEN_ORIENTATION_PORTRAIT));
+        assertEquals(AppOrientationPolicy.Request.NONE,
+                AppOrientationPolicy.resolveWorkbenchAppRequest(
+                        WorkspaceMode.STAGE, false, false, 1, 1, true, false, false,
+                        AppOrientationPolicy.SCREEN_ORIENTATION_LANDSCAPE));
+
+        // Extended session recovering from background (hasExtendedSession=true before Presentation rebuilds)
+        // keeps host untracked; disconnecting back to local (hasExtendedSession=false) restores tracking.
+        assertFalse(AppOrientationPolicy.tracksWorkbenchAppOrientation(
+                WorkspaceMode.STAGE, true, true, 1, 1, false, false, false));
+        assertTrue(AppOrientationPolicy.tracksWorkbenchAppOrientation(
+                WorkspaceMode.STAGE, false, true, 1, 1, false, false, false));
+        assertEquals(AppOrientationPolicy.Request.LANDSCAPE,
+                AppOrientationPolicy.resolveWorkbenchAppRequest(
+                        WorkspaceMode.STAGE, false, true, 1, 1, false, false, false,
+                        AppOrientationPolicy.SCREEN_ORIENTATION_LANDSCAPE));
+    }
+
+    @Test
+    public void miniProgramPortraitRemainsActiveInMultiWindowStage() {
+        assertTrue(AppOrientationPolicy.tracksWorkbenchAppOrientation(
+                WorkspaceMode.STAGE, false, true, 1, 3, false, false, true));
+        assertEquals(AppOrientationPolicy.Request.MINI_PROGRAM_PORTRAIT,
+                AppOrientationPolicy.resolveWorkbenchAppRequest(
+                        WorkspaceMode.STAGE, false, true, 1, 3, false, false, true,
+                        AppOrientationPolicy.SCREEN_ORIENTATION_PORTRAIT));
+    }
+
+    @Test
+    public void dynamicLandscapeOverridesStaticManifestFixedPortrait() {
+        assertTrue(AppOrientationPolicy.isEffectiveFixedPortrait(
+                true, AppOrientationPolicy.SCREEN_ORIENTATION_UNSPECIFIED));
+        assertTrue(AppOrientationPolicy.isEffectiveFixedPortrait(
+                true, AppOrientationPolicy.SCREEN_ORIENTATION_PORTRAIT));
+        assertTrue(AppOrientationPolicy.isEffectiveFixedPortrait(
+                true, AppOrientationPolicy.SCREEN_ORIENTATION_LOCKED));
+        assertFalse(AppOrientationPolicy.isEffectiveFixedPortrait(
+                true, AppOrientationPolicy.SCREEN_ORIENTATION_LANDSCAPE));
+        assertFalse(AppOrientationPolicy.isEffectiveFixedPortrait(
+                true, AppOrientationPolicy.SCREEN_ORIENTATION_REVERSE_LANDSCAPE));
+        assertFalse(AppOrientationPolicy.isEffectiveFixedPortrait(
+                true, AppOrientationPolicy.SCREEN_ORIENTATION_SENSOR_LANDSCAPE));
+        assertFalse(AppOrientationPolicy.isEffectiveFixedPortrait(
+                true, AppOrientationPolicy.SCREEN_ORIENTATION_USER_LANDSCAPE));
+        assertFalse(AppOrientationPolicy.isEffectiveFixedPortrait(
+                false, AppOrientationPolicy.SCREEN_ORIENTATION_PORTRAIT));
     }
 }

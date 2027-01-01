@@ -12,7 +12,6 @@ final class DesktopSession {
     private static final int MIN_CONTENT_HEIGHT_DP = 128;
     static final int TITLE_DP = 36;
     static final int CORNER_DP = 12;
-    static final int TASKBAR_DP = 48;
     static final int EDGE_NONE = 0;
     static final int EDGE_LEFT = 1;
     static final int EDGE_RIGHT = 1 << 1;
@@ -133,7 +132,7 @@ final class DesktopSession {
     private final ArrayList<String> desktopHidden = new ArrayList<>();
     private float dp = 1, margin, areaW = 1, areaH = 2, workH = 2, title = 1;
     private int sceneW, sceneH;
-    private boolean taskbarHidden;
+    private boolean externalFullscreen;
     private Window held, pinned;
     private float downX, downY, initialX, initialY, initialW, initialH;
     private boolean unsnapping;
@@ -163,6 +162,32 @@ final class DesktopSession {
     boolean moving() { return held != null; }
     boolean resizing(String id) { return held != null && held.id.equals(id) && (resizeEdges != EDGE_NONE || unsnapping); }
     boolean unsnapping(String id) { return held != null && held.id.equals(id) && unsnapping; }
+
+    /**
+     * A settled, fully onscreen PC window with no higher visible window overlapping its content
+     * can safely use a SurfaceControl mirror behind the host buffer. Because any two unoccluded
+     * windows have a strict Z ordering, the eligible set is guaranteed pairwise non-overlapping.
+     */
+    boolean isMirrorEligible(Window window) {
+        if (window == null || window.minimized || held != null || sceneW <= 0 || sceneH <= 0) return false;
+        float left = window.left + window.insetX;
+        float top = window.top + window.insetY;
+        float right = window.left + window.width - window.insetX;
+        float bottom = window.top + window.height - window.insetY;
+        if (right <= left || bottom <= top) return false;
+        if (left < 0f || top < 0f || right > sceneW || bottom > sceneH) return false;
+        float pad = (float) Math.ceil(2f * dp);
+        for (int i = 0, n = stack.size(); i < n; i++) {
+            Window other = stack.get(i);
+            if (other == window || other.minimized || other.z <= window.z) continue;
+            float oLeft = other.left - pad;
+            float oTop = (other.maximized() ? other.top : other.top - title) - pad;
+            float oRight = other.left + other.width + pad;
+            float oBottom = other.top + other.height + pad;
+            if (oLeft < right && oRight > left && oTop < bottom && oBottom > top) return false;
+        }
+        return true;
+    }
     Snap preview() { return preview; }
     // Keyboard focus follows activation order. Only the rendered Z order changes when pinned.
     boolean pinned(Window window) { return window != null && window == pinned; }
@@ -179,11 +204,30 @@ final class DesktopSession {
         return null;
     }
 
+    Window topMaximized() {
+        if (pinned != null && !pinned.minimized && pinned.maximized()) return pinned;
+        Window active = front();
+        return active != null && active.maximized() ? active : null;
+    }
+
+    boolean showsTaskbar() {
+        if (externalFullscreen || autoHideTaskbar) return false;
+        return topMaximized() == null;
+    }
+
+    boolean allowsAutoHideTaskbar() {
+        return !externalFullscreen && !showsTaskbar();
+    }
+
+    boolean autoHideTaskbar() { return autoHideTaskbar; }
+
     void viewport(int width, int height, float density) {
         viewport(width, height, density, false);
     }
 
     private boolean compactTitle;
+    private boolean autoHideTaskbar;
+    private WindowPreferences.TaskbarHeight taskbarHeight;
     boolean compactTitle() { return compactTitle; }
 
     void viewport(int width, int height, float density, boolean hideTaskbar) {
@@ -191,19 +235,35 @@ final class DesktopSession {
     }
 
     void viewport(int width, int height, float density, boolean hideTaskbar, boolean compact) {
+        viewport(width, height, density, hideTaskbar, compact, WindowPreferences.DEFAULT.taskbarHeight);
+    }
+
+    void viewport(int width, int height, float density, boolean hideTaskbar, boolean compact,
+                  WindowPreferences.TaskbarHeight taskbarHeight) {
+        viewport(width, height, density, hideTaskbar, false, compact, taskbarHeight);
+    }
+
+    void viewport(int width, int height, float density, boolean externalFullscreen, boolean autoHideTaskbar,
+                  boolean compact, WindowPreferences.TaskbarHeight taskbarHeight) {
         if (width <= 0 || height <= 0 || density <= 0) return;
+        boolean hideBarSpace = externalFullscreen || autoHideTaskbar;
         boolean sameScreen = width == sceneW && height == sceneH && dp == density;
-        if (sameScreen && taskbarHidden == hideTaskbar && compactTitle == compact) return;
+        if (sameScreen && this.externalFullscreen == externalFullscreen
+                && this.autoHideTaskbar == autoHideTaskbar
+                && compactTitle == compact
+                && (hideBarSpace || this.taskbarHeight == taskbarHeight)) return;
+        this.taskbarHeight = taskbarHeight;
+        this.autoHideTaskbar = autoHideTaskbar;
         compactTitle = compact;
         float previousTitle = title;
         cancel();
         float previousWorkH = workH;
-        taskbarHidden = hideTaskbar;
+        this.externalFullscreen = externalFullscreen;
         sceneW = width;
         sceneH = height;
         dp = density;
         margin = Math.min(Math.round(6 * dp), Math.min(width, height) * .04f);
-        workH = Math.max(2, height - (hideTaskbar ? 0 : Math.round(TASKBAR_DP * dp)));
+        workH = Math.max(2, height - (hideBarSpace ? 0 : Math.round(taskbarHeight.dp * dp)));
         areaW = Math.max(1, width - margin * 2);
         areaH = Math.max(2, workH - margin * 2);
         title = Math.min(Math.round((compact ? 28 : TITLE_DP) * dp), areaH * .4f);
@@ -218,7 +278,7 @@ final class DesktopSession {
                 if (window.aspect > 0)
                     fitAspect(window, window.left, window.top - previousTitle, window.width, window.height);
                 else position(window, window.left, window.top - previousTitle, window.width, window.height + title);
-                if (!hideTaskbar && fitBefore)
+                if (!hideBarSpace && fitBefore)
                     window.top = Math.min(window.top, margin + areaH - window.height);
                 remember(window);
             } else project(window);
@@ -415,11 +475,12 @@ final class DesktopSession {
         if (window.snap == Snap.NONE) {
             projectFree(window);
         } else if (window.snap == Snap.FULL) {
-            // Maximized PC windows flush directly against screen top/left/right and the taskbar.
+            // Maximized windows fill the full viewport; the title bar overlays on demand
+            // without resizing the app canvas. Keep full height even behind a free window.
             window.left = 0;
-            window.top = title;
+            window.top = 0;
             window.width = Math.max(1, sceneW);
-            window.height = Math.max(1, workH - title);
+            window.height = Math.max(1, sceneH);
         } else {
             boolean half = halvesFit();
             if (!half) {
@@ -659,7 +720,7 @@ final class DesktopSession {
         return preview == Snap.LEFT ? margin + halfWidth() : margin + areaW;
     }
     float previewTop() { return preview == Snap.FULL ? 0 : margin; }
-    float previewBottom() { return preview == Snap.FULL ? workH : margin + areaH; }
+    float previewBottom() { return preview == Snap.FULL ? sceneH : margin + areaH; }
 
     void begin(Window window, boolean resize, float x, float y) {
         begin(window, resize ? (EDGE_RIGHT | EDGE_BOTTOM) : EDGE_NONE, x, y);
@@ -673,10 +734,11 @@ final class DesktopSession {
         unsnapping = edges == EDGE_NONE && window.snap != Snap.NONE;
         downX = x;
         downY = y;
+        boolean overlayTitle = window.maximized();
         initialX = window.left;
-        initialY = window.top - title;
+        initialY = overlayTitle ? window.top : window.top - title;
         initialW = window.width;
-        initialH = window.height + title;
+        initialH = overlayTitle ? window.height : window.height + title;
         if (edges == EDGE_NONE && window.snap != Snap.NONE) {
             projectFree(window);
             initialX = x - (x - initialX) * window.width / initialW;

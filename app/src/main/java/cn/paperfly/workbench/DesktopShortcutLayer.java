@@ -9,6 +9,7 @@ import android.text.TextUtils;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.MotionEvent;
+import android.view.PointerIcon;
 import android.view.View;
 import android.view.ViewConfiguration;
 import android.widget.FrameLayout;
@@ -44,9 +45,12 @@ final class DesktopShortcutLayer extends FrameLayout implements AppCatalog.Obser
     private int startX, startY, page;
     private Tile pressed;
     private float downX, downY;
+    private float backgroundX, backgroundY;
+    private boolean backgroundHeld;
     private boolean dragging;
     private IconSize iconSize = IconSize.STANDARD;
     private boolean showAdd = true;
+    private int taskbarDp = WindowPreferences.DEFAULT.taskbarHeight.dp;
     private final java.util.function.Function<String, String> pinLabel;
     private final Consumer<String> togglePin;
 
@@ -81,6 +85,30 @@ final class DesktopShortcutLayer extends FrameLayout implements AppCatalog.Obser
         return event.getActionMasked() == MotionEvent.ACTION_POINTER_DOWN || super.onInterceptTouchEvent(event);
     }
 
+    static boolean movedBeyondSlop(float dx, float dy, int slop) {
+        return dx * dx + dy * dy > slop * slop;
+    }
+
+    @SuppressLint("ClickableViewAccessibility") // View handles the stationary long click and context click.
+    @Override public boolean onTouchEvent(MotionEvent event) {
+        // The background fills the desktop. View's default "outside my bounds" rule
+        // cannot distinguish a drag starting just outside a window from a long press.
+        int action = event.getActionMasked();
+        if (action == MotionEvent.ACTION_DOWN) {
+            backgroundHeld = true;
+            backgroundX = event.getX();
+            backgroundY = event.getY();
+        } else if (backgroundHeld && (action == MotionEvent.ACTION_POINTER_DOWN
+                || action == MotionEvent.ACTION_MOVE && movedBeyondSlop(
+                        event.getX() - backgroundX, event.getY() - backgroundY, slop))) {
+            backgroundHeld = false;
+            cancelLongPress();
+        } else if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+            backgroundHeld = false;
+        }
+        return super.onTouchEvent(event);
+    }
+
     void showPicker() {
         if (isShown() && !activity.isDestroyed())
             picker.accept(AppPanel.desktopShortcuts(activity, shortcuts, this::add));
@@ -88,7 +116,10 @@ final class DesktopShortcutLayer extends FrameLayout implements AppCatalog.Obser
 
     void configure(WindowPreferences preferences) {
         boolean add = !preferences.enabled(WindowPreferences.Option.HIDE_DESKTOP_ADD);
-        if (iconSize == preferences.iconSize && showAdd == add) return;
+        int nextTaskbarDp = preferences.enabled(WindowPreferences.Option.AUTO_HIDE_TASKBAR)
+                ? 0 : preferences.taskbarHeight.dp;
+        if (iconSize == preferences.iconSize && showAdd == add && taskbarDp == nextTaskbarDp) return;
+        taskbarDp = nextTaskbarDp;
         iconSize = preferences.iconSize;
         showAdd = add;
         invalidateGrid();
@@ -196,7 +227,7 @@ final class DesktopShortcutLayer extends FrameLayout implements AppCatalog.Obser
     @Override protected void onMeasure(int widthSpec, int heightSpec) {
         int width = MeasureSpec.getSize(widthSpec) - getPaddingLeft() - getPaddingRight() - px(24);
         int height = MeasureSpec.getSize(heightSpec) - getPaddingTop() - getPaddingBottom()
-                - px(DesktopTaskbar.HEIGHT_DP + 20);
+                - px(taskbarDp) - px(20);
         GridSize next = GridSize.measure(size, width, height, px(iconDp() + 42), px(iconDp() + 40));
         if (next == null) {
             cancelDrag();
@@ -300,6 +331,7 @@ final class DesktopShortcutLayer extends FrameLayout implements AppCatalog.Obser
             setGravity(Gravity.CENTER);
             setFocusable(true);
             setBackground(WorkbenchUi.touch(activity, Color.TRANSPARENT, 12));
+            HostPointerIcons.setHand(this);
             icon = new ImageView(activity);
             AppPanel.applyIconClip(icon);
             int side = Math.max(1, Math.min(px(iconDp()), Math.min(size.cellWidth, size.cellHeight - px(26))));
@@ -378,6 +410,12 @@ final class DesktopShortcutLayer extends FrameLayout implements AppCatalog.Obser
             return true;
         }
 
+        @Override public PointerIcon onResolvePointerIcon(MotionEvent event, int pointerIndex) {
+            return HostPointerIcons.forShape(getContext(), dragging && pressed == this
+                    ? cn.paperfly.workbench.external.ExternalPointerTarget.Shape.GRAB
+                    : cn.paperfly.workbench.external.ExternalPointerTarget.Shape.HAND);
+        }
+
         @SuppressLint("ClickableViewAccessibility") // View dispatches click/hold until movement takes over.
         @Override public boolean onTouchEvent(MotionEvent event) {
             if (pin == null) return super.onTouchEvent(event);
@@ -397,7 +435,7 @@ final class DesktopShortcutLayer extends FrameLayout implements AppCatalog.Obser
             float dx = event.getX() + getTranslationX() - downX;
             float dy = event.getY() + getTranslationY() - downY;
             if (action == MotionEvent.ACTION_MOVE) {
-                if (!dragging && dx * dx + dy * dy > slop * slop) {
+                if (!dragging && movedBeyondSlop(dx, dy, slop)) {
                     cancelLongPress();
                     setPressed(false);
                     dragging = true;

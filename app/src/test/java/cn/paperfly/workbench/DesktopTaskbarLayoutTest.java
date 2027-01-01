@@ -7,6 +7,32 @@ import static cn.paperfly.workbench.DesktopTaskbarLayout.*;
 import static org.junit.Assert.*;
 
 public final class DesktopTaskbarLayoutTest {
+    @Test public void externalLayerFitsOnlyBoundedNonEmptyTaskbars() {
+        assertTrue(fitsLayerBudget(1600, 80));
+        assertTrue(fitsLayerBudget(4096, 128));
+        assertFalse(fitsLayerBudget(4096, 129));
+        assertFalse(fitsLayerBudget(5120, 80));
+        assertFalse(fitsLayerBudget(0, 80));
+        assertFalse(fitsLayerBudget(1600, -1));
+        assertFalse(fitsLayerBudget(Integer.MAX_VALUE, Integer.MAX_VALUE));
+    }
+
+    @Test public void overflowFitsWholeTargetsAtTheEndsOfTheStrip() {
+        assertEquals(104, taskSlot(313, 6, 122, 101));
+        assertEquals(312, taskViewport(313, 6, 104));
+        assertEquals(122, taskSlot(313, 2, 122, 101));
+        assertEquals(244, taskViewport(313, 2, 122));
+        assertEquals(0, taskViewport(313, 0, 122));
+        assertEquals(80, taskViewport(80, 4, 101));
+        for (int width = 101; width <= 800; width++) {
+            int slot = taskSlot(width, 6, 122, 101);
+            int strip = taskViewport(width, 6, slot);
+            assertTrue(slot >= 101 && slot <= 122);
+            assertTrue(strip <= width && strip % slot == 0);
+            assertTrue(strip / slot >= Math.min(3, width / 101));
+        }
+    }
+
     @Test public void powerGivesWayToCountThenTitleWithoutWrapping() {
         assertEquals(FULL, status(148, 34, 40, 13, 12, 64, 148));
         assertEquals(COUNT, status(147, 34, 40, 13, 12, 64, 148));
@@ -56,5 +82,14 @@ public final class DesktopTaskbarLayoutTest {
                 assertTrue(budget >= tray + (compact ? 0 : 2*Math.round(7*d)));
             }
         }
+    }
+
+    @Test public void extendedTrayYieldsBarThenChevronWhenSpaceTightens() {
+        assertEquals(ExtendedTrayFit.HIDDEN, extendedTrayFit(200, false, 24, 52, 7));
+        assertEquals(ExtendedTrayFit.FULL, extendedTrayFit(83, true, 24, 52, 7));
+        assertEquals(ExtendedTrayFit.CHEVRON_ONLY, extendedTrayFit(82, true, 24, 52, 7));
+        assertEquals(ExtendedTrayFit.CHEVRON_ONLY, extendedTrayFit(31, true, 24, 0, 7));
+        assertEquals(ExtendedTrayFit.HIDDEN, extendedTrayFit(30, true, 24, 52, 7));
+        assertEquals(ExtendedTrayFit.HIDDEN, extendedTrayFit(0, true, 24, 52, 7));
     }
 }

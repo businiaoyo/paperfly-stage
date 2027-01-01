@@ -147,7 +147,9 @@ final class TransferDragController implements VirtualDisplayDragCatcher.Listener
     void setDeepPressConfig(DeepPressDragConfig config) {
         DeepPressDragConfig next = config == null ? DeepPressDragConfig.DEFAULT : config;
         if (next.equals(deepPressConfig)) return;
-        cancel();
+        // Toggling text/image grab in the shelf must keep the current batch and
+        // scroll position. A gesture change still invalidates the drag handles.
+        if (!actionMenu.showingShelf() || next.twoFingerDrag != deepPressConfig.twoFingerDrag) cancel();
         deepPressConfig = next;
         actionMenu.setTwoFingerDrag(next.twoFingerDrag);
     }
@@ -940,10 +942,8 @@ final class TransferDragController implements VirtualDisplayDragCatcher.Listener
             resetToIdle();
             return;
         }
-        // A pair confirms the transfer while still inside the source. Target the mounted
-        // catcher directly so a slow window resize cannot drop back into the app.
-        boolean paired = fingers.dragging();
-        if (!paired && !catcher.expandForCapture(displayId)) {
+        // A pair confirms the transfer inside the source. It only needs the small target.
+        if (!catcher.prepareForCapture(displayId, armedWindowId, fingers.dragging())) {
             resetToIdle();
             return;
         }
@@ -955,17 +955,24 @@ final class TransferDragController implements VirtualDisplayDragCatcher.Listener
         overlay.showShelfTarget(shelf.size());
         overlay.update(x, y, adapter.hitTest(x, y, armedWindowId));
 
-        main.postDelayed(() -> {
-            if (destroyed || generation != myGen || state != TransferPolicy.State.CAPTURING) return;
-            if (paired) {
-                if (!catcher.capturePoint(displayId, armedWindowId, canvas)) {
-                    resetToIdle();
-                    return;
+        // Relayout can take more than one frame. Recheck geometry only, never repeat a drop.
+        int width = canvas[0], height = canvas[1];
+        long started = SystemClock.uptimeMillis();
+        main.postDelayed(new Runnable() {
+            @Override public void run() {
+                if (destroyed || generation != myGen || state != TransferPolicy.State.CAPTURING) return;
+                switch (catcher.capturePoint(displayId, armedWindowId, width, height, canvas,
+                        SystemClock.uptimeMillis() - started)) {
+                    case WAIT_FOR_LAYOUT:
+                        main.postDelayed(this, SYNTHETIC_DROP_DELAY_MS);
+                        break;
+                    case READY:
+                        adapter.completeSyntheticDropOnSource(armedWindowId, displayId, canvas[0], canvas[1]);
+                        break;
+                    case CANCEL:
+                        resetToIdle();
+                        break;
                 }
-                adapter.completeSyntheticDropOnSource(armedWindowId, displayId, canvas[0], canvas[1]);
-            } else {
-                adapter.completeSyntheticDropOnSource(armedWindowId, displayId,
-                        Math.max(1f, canvas[0] * 0.5f), Math.max(1f, canvas[1] * 0.5f));
             }
         }, SYNTHETIC_DROP_DELAY_MS);
 
@@ -1089,6 +1096,8 @@ final class TransferDragController implements VirtualDisplayDragCatcher.Listener
         cancel();
         state = TransferPolicy.State.ACTION_MENU;
         actionMenu.showShelf(shelf, new TransferShelfPanel.Actions() {
+            @Override public boolean contentGrabEnabled() { return deepPressConfig.enabled; }
+            @Override public void setContentGrabEnabled(boolean enabled) { adapter.setContentGrabEnabled(enabled); }
             @Override public Bitmap preview(String uri) { return shelfPreviews.get(uri); }
             @Override public void send(String id, View dragOrigin, boolean system) {
                 TransferPayload payload;

@@ -15,6 +15,17 @@ import java.util.function.Consumer;
 final class ShortcutsPanel {
     private ShortcutsPanel() {}
 
+    static void openOverlayPermissionSettings(Activity activity) {
+        try {
+            activity.startActivity(new android.content.Intent(
+                    android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                    android.net.Uri.parse("package:" + activity.getPackageName())));
+        } catch (RuntimeException unavailable) {
+            android.widget.Toast.makeText(activity, "请在系统应用设置中允许工作台显示悬浮窗",
+                    android.widget.Toast.LENGTH_LONG).show();
+        }
+    }
+
     static void show(Activity activity, boolean gesturesEnabled, Runnable toggleGestures, Consumer<android.app.Dialog> show) {
         show(activity, null, gesturesEnabled, enabled -> toggleGestures.run(),
                 DeepPressDragConfig.DEFAULT, null, show, null, "全部设置");
@@ -43,6 +54,15 @@ final class ShortcutsPanel {
                      DeepPressDragConfig deepPressConfig, Consumer<DeepPressDragConfig> setDeepPress,
                      Consumer<android.app.Dialog> show, Runnable onBack, String backLabel,
                      String app, boolean preserveSingle, Consumer<Boolean> preserveLongPress) {
+        show(activity, anchor, gesturesEnabled, setGestures, false, null,
+                deepPressConfig, setDeepPress, show, onBack, backLabel, app, preserveSingle, preserveLongPress);
+    }
+
+    static void show(Activity activity, View anchor, boolean gesturesEnabled, Consumer<Boolean> setGestures,
+                     boolean pcFourFingerBack, Consumer<Boolean> setPcFourFingerBack,
+                     DeepPressDragConfig deepPressConfig, Consumer<DeepPressDragConfig> setDeepPress,
+                     Consumer<android.app.Dialog> show, Runnable onBack, String backLabel,
+                     String app, boolean preserveSingle, Consumer<Boolean> preserveLongPress) {
         String parentTitle = (backLabel == null || backLabel.isEmpty()) ? "全部设置" : backLabel;
         DeepPressDragConfig initialGrab = deepPressConfig == null ? DeepPressDragConfig.DEFAULT : deepPressConfig;
         final DeepPressDragConfig[] grabState = {initialGrab};
@@ -59,11 +79,17 @@ final class ShortcutsPanel {
                     preserveSingle, true, preserveLongPress);
         }
         dialog.switchRowLive(grabGroup, WorkbenchIcon.Kind.SHORTCUT, "双指拖移",
-                "开启后在同一窗口内按住文件或图片，再按住第二指。提示出现后用第一指拖动，松开任一指放下。拖原文件需来源应用支持，并允许工作台显示悬浮窗。",
+                "在同一窗口先按住文件或图片，再按住第二指。出现浮卡后用第一指拖到目标窗口，松开任一指放下。",
                 grabState[0].twoFingerDrag, true, checked -> {
                     grabState[0] = grabState[0].withTwoFingerDrag(checked);
                     if (setDeepPress != null) setDeepPress.accept(grabState[0]);
                 });
+        boolean overlay = VirtualDisplayDragCatcher.canUseOverlayCatcher(activity);
+        dialog.settingsRow(grabGroup, WorkbenchIcon.Kind.FOLDER, "拖动原文件",
+                overlay ? "来源应用还需支持系统拖放。若无法拖出，可用系统分享。"
+                        : "点此允许工作台显示悬浮窗。无需此权限也可抓取文字、图片或使用系统分享。",
+                overlay ? "已允许悬浮窗" : "缺少悬浮窗权限", overlay, true, true, true,
+                () -> openOverlayPermissionSettings(activity));
         final LinearLayout[] durationBoxHolder = new LinearLayout[1];
         dialog.switchRowLive(grabGroup, WorkbenchIcon.Kind.SPLIT, "二段长按抓取文字与图片",
                 "关闭后所有应用停止抓取文字和图片。支持原生拖放的文件不受此开关影响。",
@@ -126,9 +152,14 @@ final class ShortcutsPanel {
 
         LinearLayout toggleGroup = dialog.settingsGroup("手势开关", "全局触控");
         dialog.switchRowLive(toggleGroup, WorkbenchIcon.Kind.SHORTCUT, "多指全局手势",
-                "四指/五指横滑切窗、捏合回桌面",
+                "三指横滑移动连排，四指/五指横滑切窗、捏合回桌面",
                 gesturesEnabled, true, checked -> {
                     if (setGestures != null) setGestures.accept(checked);
+                });
+        dialog.switchRowLive(toggleGroup, WorkbenchIcon.Kind.BACK, "PC 模式四指轻点返回",
+                "仅 PC 多窗口生效，四指快速轻点向当前焦点窗口发送返回",
+                pcFourFingerBack, true, checked -> {
+                    if (setPcFourFingerBack != null) setPcFourFingerBack.accept(checked);
                 });
         dialog.settingsRow(toggleGroup, WorkbenchIcon.Kind.SHORTCUT, "外部手势 / URL 调用",
                 "复制 paperfly:// 链接，供第三方手势软件调用",
@@ -140,9 +171,11 @@ final class ShortcutsPanel {
         gestureRow(c, gestures, "三横线 · 轻点", "打开工作台菜单，点当前模式可切换模式。长按松手编辑胶囊按钮。", true);
         gestureRow(c, gestures, "全景屏 · 四指捏合 / 张开", "捏合查看全景布局，张开回到当前窗口", true);
         gestureRow(c, gestures, "无限屏 · 右上角", "轻点小地图下方的模式名称，可重排窗口或切回台前调度", true);
-        gestureRow(c, gestures, "PC 多窗口 · 开始键", "轻点访问应用与固定区，长按打开工作台菜单。长按桌面空白处调整外观。", true);
+        gestureRow(c, gestures, "PC 多窗口 · 任务栏与桌面", "轻点开始键打开应用面板，长按或右键开始键打开工作台菜单；长按或右键任务栏空白处与应用图标可管理窗口与任务栏，长按或右键桌面空白处调整外观。", true);
+        gestureRow(c, gestures, "PC 多窗口 · 四指轻点返回", "开启上方开关后，四指快速轻点可向当前焦点窗口发送返回", true);
         gestureRow(c, gestures, "贴边银条 · 轻点 / 向内轻滑", "展开悬浮胶囊，向边缘推回收起", true);
         gestureRow(c, gestures, "银条或按钮 · 长按", "拖动调高度或换边，原地松手编辑按钮", true);
+        gestureRow(c, gestures, "连排分屏 · 三指左右滑动", "左右连排超出屏幕时，三指一起横滑可拖动整排窗口", true);
         gestureRow(c, gestures, "连排分屏 · 轻点银条再按住", "横向滑动快速切窗", true);
         gestureRow(c, gestures, "窗口顶边三点 · 轻点", "打开该窗口的菜单。多任务平铺和连排分屏还可拖动三点换位。", true);
         gestureRow(c, gestures, "分隔条 · 轻点 / 双击 / 拖动", "轻点管理相邻双窗，拖动调比例。台前调度中双击可交换两窗位置", true);

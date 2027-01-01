@@ -2,6 +2,7 @@ package cn.paperfly.workbench;
 
 import android.app.Activity;
 import android.content.Context;
+import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.view.Gravity;
 import android.view.View;
@@ -11,8 +12,10 @@ import android.widget.TextView;
 
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
+import java.util.function.IntConsumer;
 
 import cn.paperfly.workbench.DesktopSession.Window;
+import cn.paperfly.workbench.external.ExternalDisplayPolicy;
 
 import static cn.paperfly.workbench.WorkbenchUi.dp;
 
@@ -34,11 +37,47 @@ final class DesktopWindowMenu {
         }
     }
 
+    static final class DpiControl {
+        final WindowDpiSection.DpiControl delegate;
+
+        DpiControl(int currentDpi, int customDpi, ExternalDisplayPolicy.AppScalePreset preset,
+                   Consumer<ExternalDisplayPolicy.AppScalePreset> applyPreset, IntConsumer applyCustomDpi) {
+            this(new WindowDpiSection.DpiControl(currentDpi, customDpi, preset, applyPreset, applyCustomDpi));
+        }
+
+        DpiControl(WindowDpiSection.DpiControl delegate) {
+            this.delegate = delegate;
+        }
+    }
+
     private DesktopWindowMenu() {}
+
+    static String dpiBadgeText(int currentDpi, int customDpi, ExternalDisplayPolicy.AppScalePreset preset,
+                               int draftDpi, boolean customExpanded) {
+        return WindowDpiSection.dpiBadgeText(currentDpi, customDpi, preset, draftDpi, customExpanded);
+    }
+
+    static int dpiMaxProgress() {
+        return WindowDpiSection.dpiMaxProgress();
+    }
+
+    static int dpiProgress(int dpi) {
+        return WindowDpiSection.dpiProgress(dpi);
+    }
+
+    static int dpiFromProgress(int progress) {
+        return WindowDpiSection.dpiFromProgress(progress);
+    }
 
     static WorkbenchDialog create(Activity activity, View anchor, String name, DesktopSession session,
                                   Window window, BooleanSupplier valid, boolean hasSavedRatio, Runnable rememberRatio,
                                   Consumer<Boolean> changed) {
+        return create(activity, anchor, name, session, window, valid, hasSavedRatio, rememberRatio, changed, null);
+    }
+
+    static WorkbenchDialog create(Activity activity, View anchor, String name, DesktopSession session,
+                                  Window window, BooleanSupplier valid, boolean hasSavedRatio, Runnable rememberRatio,
+                                  Consumer<Boolean> changed, DpiControl dpiControl) {
         WorkbenchDialog menu = new WorkbenchDialog(activity, name + " 窗口菜单", null, 306)
                 .menuSurface().anchoredBelowCentered(anchor);
         Context c = menu.getContext();
@@ -92,6 +131,7 @@ final class DesktopWindowMenu {
             actions.addView(undo, new LinearLayout.LayoutParams(dp(c, 44), dp(c, 44)));
         }
         menu.body.addView(actions, new LinearLayout.LayoutParams(-1, -2));
+        if (dpiControl != null) WindowDpiSection.addToMenu(menu, c, valid, dpiControl.delegate);
         if (window.hasPreference() || hasSavedRatio) {
             menu.row(WorkbenchIcon.Kind.RESET, "恢复默认比例和形态", "清除此应用记住的比例、大小和形态", false, false, () -> {
                 if (!valid.getAsBoolean()) return;

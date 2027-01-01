@@ -35,7 +35,7 @@ public final class ExternalStagePresentation extends Presentation {
         boolean dispatchExternalKey(KeyEvent event);
         void onPresentationSizeChanged(ExternalStagePresentation source, int width, int height);
         void onPresentationClosed(ExternalStagePresentation source);
-        void onNativePress();
+        void onNativePress(boolean mouse);
         void onNativeScroll();
     }
 
@@ -57,6 +57,7 @@ public final class ExternalStagePresentation extends Presentation {
 
     private long activeDragDownTime;
     private boolean dragging;
+    private boolean syntheticTrackpadDrag;
     private int dragSource, dragDeviceId;
     private boolean privacyEnabled;
     private boolean closingExplicitly;
@@ -118,8 +119,7 @@ public final class ExternalStagePresentation extends Presentation {
         cursorOverlay = new ExternalCursorOverlay(getContext(), pointerHit);
         cursorOverlay.setDensityScale(uiDensity);
         cursorOverlay.setTranslationZ(200f * uiDensity);
-        stageSlot.addView(cursorOverlay, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        stageSlot.addView(cursorOverlay, ExternalCursorOverlay.stageLayoutParams());
 
         root.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
             int w = r - l, h = b - t;
@@ -343,6 +343,10 @@ public final class ExternalStagePresentation extends Presentation {
         dispatchTouchEventToStage(now, now + 16L, MotionEvent.ACTION_UP, x, y, InputDevice.SOURCE_TOUCHSCREEN, 0);
     }
 
+    public boolean isSyntheticTrackpadDragging() {
+        return dragging && syntheticTrackpadDrag;
+    }
+
     // Keep the real button transitions. Chromium consumes BUTTON_PRESS / BUTTON_RELEASE,
     // whereas ordinary Android views also need DOWN / UP. Never replay a second click.
     public void dispatchCompanionMouse(MotionEvent event, float x, float y) {
@@ -367,21 +371,27 @@ public final class ExternalStagePresentation extends Presentation {
         if (action == MotionEvent.ACTION_DOWN) {
             cancelSyntheticInput();
             dragging = true;
+            syntheticTrackpadDrag = false;
             dragDeviceId = event.getDeviceId();
             dragSource = InputDevice.SOURCE_MOUSE;
             activeDragDownTime = event.getDownTime();
         } else if (!dragging) return;
-        if (action == MotionEvent.ACTION_UP) dragging = false;
+        if (action == MotionEvent.ACTION_UP) {
+            dragging = false;
+            syntheticTrackpadDrag = false;
+        }
         // Keep the mouse tip stable over text. Only actual grab handles close into a fist.
         if (cursorOverlay != null) cursorOverlay.updatePosition(x, y, dragging, true);
+        int buttons = missingPrimary(event) ? MotionEvent.BUTTON_PRIMARY : event.getButtonState();
         dispatchTouchEventToStage(activeDragDownTime, event.getEventTime(), action,
-                x, y, dragSource, event.getButtonState(), dragDeviceId, event.getMetaState());
+                x, y, dragSource, buttons, dragDeviceId, event.getMetaState());
     }
 
     public void dispatchSyntheticDragStart(float x, float y, boolean mouse, int deviceId) {
         if (attachedStage == null || privacyEnabled) return;
         cancelSyntheticInput();
         dragging = true;
+        syntheticTrackpadDrag = mouse && deviceId == 0;
         // Pin the source until UP/CANCEL, even if the cursor crosses a window edge.
         dragDeviceId = deviceId;
         dragSource = mouse ? InputDevice.SOURCE_MOUSE : InputDevice.SOURCE_TOUCHSCREEN;
@@ -402,6 +412,7 @@ public final class ExternalStagePresentation extends Presentation {
     public void dispatchSyntheticDragEnd(float x, float y, boolean cancel) {
         if (attachedStage == null || !dragging) return;
         dragging = false;
+        syntheticTrackpadDrag = false;
         if (cursorOverlay != null) cursorOverlay.updatePosition(x, y, false);
         dispatchTouchEventToStage(activeDragDownTime, SystemClock.uptimeMillis(),
                 cancel ? MotionEvent.ACTION_CANCEL : MotionEvent.ACTION_UP, x, y, dragSource, 0, dragDeviceId, 0);
@@ -484,7 +495,7 @@ public final class ExternalStagePresentation extends Presentation {
     @Override public boolean dispatchTouchEvent(MotionEvent event) {
         if (privacyEnabled) return true;
         if (event.getActionMasked() == MotionEvent.ACTION_DOWN) {
-            if (callbacks != null) callbacks.onNativePress();
+            if (callbacks != null) callbacks.onNativePress(ExternalPointerTarget.isMouse(event));
             cancelSyntheticInput();
             if (cursorOverlay != null && ExternalPointerTarget.isMouse(event)) cursorOverlay.hideForNativeMouse();
         }
@@ -494,16 +505,30 @@ public final class ExternalStagePresentation extends Presentation {
         return super.dispatchTouchEvent(event);
     }
 
+    private static boolean missingPrimary(MotionEvent event) {
+        return event.getActionMasked() == MotionEvent.ACTION_DOWN && ExternalPointerTarget.isMouse(event)
+                && ExternalPointerTarget.missingPrimary(event.getActionMasked(), event.getButtonState(),
+                        event.getActionButton(), event.getToolType(0), event.getPressure());
+    }
+
     private boolean dispatchNativeMotionToStage(MotionEvent event, boolean generic) {
         boolean compensated = viewportSpec != null && viewportSpec.compensated;
-        MotionEvent target = compensated ? MotionEvent.obtain(event) : event;
+        MotionEvent target;
+        if (!generic && missingPrimary(event)) {
+            event.getPointerProperties(0, ptrProps[0]);
+            event.getPointerCoords(0, ptrCoords[0]);
+            target = MotionEvent.obtain(event.getDownTime(), event.getEventTime(), MotionEvent.ACTION_DOWN,
+                    1, ptrProps, ptrCoords, event.getMetaState(), MotionEvent.BUTTON_PRIMARY,
+                    event.getXPrecision(), event.getYPrecision(), event.getDeviceId(),
+                    event.getEdgeFlags(), event.getSource(), event.getFlags());
+        } else target = compensated ? MotionEvent.obtain(event) : event;
         try {
             if (compensated) target.transform(inverseViewportMatrix);
             return generic
                     ? callbacks.dispatchExternalGenericMotion(target)
                     : callbacks.dispatchExternalTouch(target);
         } finally {
-            if (compensated) target.recycle();
+            if (target != event) target.recycle();
         }
     }
 
@@ -511,6 +536,7 @@ public final class ExternalStagePresentation extends Presentation {
         pinch.cancel();
         if (!dragging) return;
         dragging = false;
+        syntheticTrackpadDrag = false;
         if (cursorOverlay != null) cursorOverlay.cancelDrag();
         if (attachedStage != null) {
             dispatchTouchEventToStage(activeDragDownTime, SystemClock.uptimeMillis(),

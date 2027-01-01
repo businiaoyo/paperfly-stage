@@ -7,6 +7,28 @@ import java.util.List;
 import static org.junit.Assert.*;
 
 public class RailActivityPolicyTest {
+    @Test public void rotationWakeHoldsOutgoingDisplayOnlyUntilReadyOrBoundedExpiry(){
+        var gate=new RailActivityPolicy.PreviewGate();
+        int ordinary=gate.await(1L);
+        assertFalse(gate.deferSidePause());
+        int turn=gate.await(300L,true);
+        assertFalse(gate.expire(ordinary));
+        assertTrue(gate.deferSidePause());
+        assertFalse(gate.canReveal(turn,299L,true));
+        assertTrue(gate.canReveal(turn,301L,true));
+        gate.reset();
+        assertFalse(gate.deferSidePause());
+        int next=gate.await(600L,true);
+        assertFalse(gate.expire(turn));
+        assertTrue(gate.deferSidePause());
+        assertTrue(gate.expire(next));
+        assertFalse(gate.deferSidePause());
+        assertTrue(gate.canReveal(next,0L,true));
+        gate.await(700L,true);
+        gate.await(800L);
+        assertFalse(gate.deferSidePause());
+    }
+
     @Test public void failedPreviewCopiesWaitForWholeCardAndDispatchOnce(){
         var gate=new RailActivityPolicy.CopyGate();
         gate.add();
@@ -154,12 +176,16 @@ public class RailActivityPolicyTest {
         assertTrue(gate.canReveal(wake,110L,true));
         int resize=gate.await(300L);
         assertFalse(gate.expire(wake));
+        assertFalse(gate.expired());
         assertFalse(gate.canReveal(wake,310L,true));
         assertFalse(gate.canReveal(resize,299L,true));
         assertTrue(gate.canReveal(resize,300L,true));
         assertTrue(gate.expire(resize));
+        assertTrue(gate.expired());
         assertTrue(gate.canReveal(resize,110L,true));
         assertFalse(gate.canReveal(resize,300L,false));
+        gate.reset();
+        assertFalse(gate.expired());
     }
 
     @Test public void previewTimeoutHandlesZeroDifferentClocksAndStaticFrames(){
@@ -244,6 +270,29 @@ public class RailActivityPolicyTest {
         assertNotNull("pauseReady 只限制自动暂停，不能阻断 Surface 重建后的主动恢复",resume);
         assertTrue(resume.active());assertArrayEquals(new int[]{20},resume.displays());
         assertTrue(policy.complete(resume,true));assertFalse(policy.isPaused(20));
+    }
+
+    @Test public void detachedSnapshotWaitsForCurrentTransitionAndDoesNotReplaceTheFrameFence(){
+        RailActivityPolicy.FrameGate gate=new RailActivityPolicy.FrameGate();
+        int stale=gate.holdSnapshot(100);
+        int current=gate.holdSnapshot(100);
+        assertFalse(gate.releaseSnapshot(stale));
+        assertFalse(gate.pauseReady(8));
+        gate.resizeResumed(8,8);
+        assertTrue(gate.releaseSnapshot(current));
+        assertFalse(gate.pauseReady(8));
+        assertTrue(gate.onFrame(9));
+        assertTrue(gate.pauseReady(9));
+        int moving=gate.holdSnapshot(100);
+        assertFalse(gate.onFrame(10,99));
+        assertFalse(gate.pauseReady(10));
+        assertTrue(gate.onFrame(11,100));
+        assertTrue(gate.pauseReady(11));
+        assertFalse(gate.releaseSnapshot(moving));
+        int beforeRebind=gate.holdSnapshot(100);
+        gate.reset();
+        assertFalse(gate.releaseSnapshot(beforeRebind));
+        assertTrue(gate.pauseReady(1));
     }
 
     @Test public void frameGateResetAllowsAutomaticPauseAfterSurfaceRebind(){
@@ -794,5 +843,111 @@ public class RailActivityPolicyTest {
         assertFalse(policy.inactive(20));
         assertTrue("过期清理不能破坏更新中的 B 选择代次",policy.finish(newerB,true).current());
         assertFalse(policy.isPaused(30));
+    }
+
+    @Test public void remapDisplayPreservesPausedStateAcrossDisplayRecreation(){
+        RailActivityPolicy policy=new RailActivityPolicy();
+        policy.setKeepActive(false);
+        RailActivityPolicy.Card main=card("main",true,true,10);
+        RailActivityPolicy.Card side=card("side",false,true,20);
+        complete(policy,policy.sync(cards(main,side),true));
+        assertTrue(policy.isPaused(20));
+
+        policy.remapDisplay(20,55);
+        assertFalse(policy.isPaused(20));
+        assertTrue("重映射后的新显示器应保持已暂停状态",policy.isPaused(55));
+        assertNull("同卡新显示器仍已暂停，sync 不应重复发暂停请求",
+                policy.sync(cards(card("main",true,true,10),card("side",false,true,55)),true));
+        RailActivityPolicy.Request promote=policy.resume(card("side",false,true,55));
+        assertNotNull("重映射后的暂停侧栏升为主窗时必须生成恢复请求",promote);
+        assertTrue(promote.active());
+        assertArrayEquals(new int[]{55},promote.displays());
+    }
+
+    @Test public void remapDisplayClearsInFlightPausingSoNextSyncConvergesCleanly(){
+        RailActivityPolicy policy=new RailActivityPolicy();
+        policy.setKeepActive(false);
+        RailActivityPolicy.Card main=card("main",true,true,10);
+        RailActivityPolicy.Card side=card("side",false,true,20);
+        RailActivityPolicy.Request inFlightPause=policy.sync(cards(main,side),true);
+        assertNotNull(inFlightPause);
+        assertTrue(policy.pendingPause(inFlightPause,20));
+
+        policy.remapDisplay(20,66);
+        assertFalse("旧在途暂停请求代次应失效",policy.pendingPause(inFlightPause,20));
+        assertFalse("不能将无对应请求的新显示器遗留在 pausing 集合中",policy.inactive(66));
+
+        // Regardless of whether the stale old-display request finishes (success/fail) or cancels,
+        // newDisplay 66 is never stuck and sync() cleanly issues a fresh pause request for 66.
+        assertFalse(policy.finish(inFlightPause,false).current());
+        policy.cancelUndispatchedPause(inFlightPause);
+        assertFalse(policy.inactive(66));
+
+        RailActivityPolicy.Request freshPause=policy.sync(cards(card("main",true,true,10),card("side",false,true,66)),true);
+        assertNotNull("重映射后的侧栏新显示器应能重新发起暂停",freshPause);
+        assertFalse(freshPause.active());
+        assertArrayEquals(new int[]{66},freshPause.displays());
+        complete(policy,freshPause);
+        assertTrue(policy.isPaused(66));
+    }
+
+    @Test public void ribbonPerWindowOverridesIsolateSiblingsAndClearOnForget(){
+        RailActivityPolicy policy=new RailActivityPolicy();
+        policy.setWorkspaceMode(WorkspaceMode.WORKBENCH_WINDOWS);
+        policy.setKeepActive(false);
+
+        // Two independent windows (even from the same split card) have distinct windowIds.
+        assertTrue(policy.toggleCardActive("win-a"));
+        assertTrue(policy.isCardKeptActive("win-a"));
+        assertFalse(policy.isCardKeptActive("win-b"));
+
+        List<RailActivityPolicy.Card> state=cards(
+                card("win-main",true,true,10),
+                card("win-a",false,true,20),
+                card("win-b",false,true,30));
+        RailActivityPolicy.Request pause=policy.sync(state,true);
+        assertNotNull(pause);
+        assertFalse(pause.active());
+        assertArrayEquals(new int[]{30},pause.displays());
+        complete(policy,pause);
+        assertFalse(policy.isPaused(20));
+        assertTrue(policy.isPaused(30));
+
+        // Removing win-a clears only win-a's override without disturbing another pinned window.
+        assertTrue(policy.toggleCardActive("win-c"));
+        policy.forgetCard("win-a");
+        assertFalse(policy.isCardKeptActive("win-a"));
+        assertTrue(policy.isCardKeptActive("win-c"));
+    }
+
+    @Test public void ribbonGlobalKeepActiveAllowsPerWindowPauseAndIgnoresUnopenedOffscreen(){
+        RailActivityPolicy policy=new RailActivityPolicy();
+        policy.setWorkspaceMode(WorkspaceMode.WORKBENCH_WINDOWS);
+        policy.setKeepActive(true);
+
+        // Toggle one window off while global keep-active is enabled.
+        assertFalse(policy.toggleCardActive("win-off"));
+        assertFalse(policy.isCardKeptActive("win-off"));
+        assertTrue(policy.isCardKeptActive("win-keep"));
+
+        // Unopened off-screen window (ready=false, no display) is never paused or resumed.
+        RailActivityPolicy.Card unopened=new RailActivityPolicy.Card("win-lazy",false,false,false,new int[0],new int[0]);
+        List<RailActivityPolicy.Card> state=cards(
+                card("win-main",true,true,10),
+                card("win-keep",false,true,20),
+                card("win-off",false,true,30),
+                unopened);
+        RailActivityPolicy.Request pause=policy.sync(state,true);
+        assertNotNull(pause);
+        assertFalse(pause.active());
+        assertArrayEquals(new int[]{30},pause.displays());
+        complete(policy,pause);
+        assertTrue(policy.isPaused(30));
+        assertFalse(policy.isPaused(20));
+        assertNull(policy.sync(state,true));
+
+        // In ribbon mode, unopened off-screen windows stay lazy-deferred even when global keepActive is on.
+        assertFalse(RailLazyLoadPolicy.shouldAutoLoad(false,false,false,false,true,false,true));
+        assertTrue(RailLazyLoadPolicy.shouldAutoLoad(false,true,false,false,true,false,true));
     }
 }

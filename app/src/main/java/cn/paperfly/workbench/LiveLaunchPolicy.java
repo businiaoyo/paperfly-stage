@@ -10,15 +10,25 @@ import java.util.Locale;
 final class LiveLaunchPolicy {
     static final int WINDOWING_MODE_UNDEFINED = 0;
     static final int WINDOWING_MODE_FULLSCREEN = 1;
+    static final int WINDOWING_MODE_PINNED = 2;
     private static final int ACTIVITY_TYPE_STANDARD = 1;
-    private static final int MAX_AOSP_WINDOWING_MODE = 6;
+    static final int MAX_AOSP_WINDOWING_MODE = 6;
     static final int LAUNCH_TIMEOUT_SECONDS = 18;
     static final int SETTLE_MAX_ATTEMPTS = 25;
     static final int RESUMED_SETTLE_MAX_ATTEMPTS = 8;
     static final long SETTLE_INTERVAL_MS = 80L;
     static final int MOVE_SETTLE_MAX_ATTEMPTS = 6;
     static final long MOVE_SETTLE_INTERVAL_MS = 60L;
+    static final int DELEGATE_TRAMPOLINE_SETTLE_POLLS = 8;
     static final String DEFAULT_OPEN_FAILURE_MESSAGE = "暂时无法打开 · 点按重试";
+    static final String GEMINI_LAUNCHER_PACKAGE = "com.google.android.apps.bard";
+    static final String GOOGLE_HOST_PACKAGE = "com.google.android.googlequicksearchbox";
+
+    enum LaunchMatchKind {
+        NONE,
+        DIRECT,
+        DELEGATE
+    }
 
     enum RecentDecision {
         RESUME,
@@ -35,6 +45,106 @@ final class LiveLaunchPolicy {
     }
 
     private LiveLaunchPolicy() {}
+
+    /**
+     * Returns the explicitly allowlisted runtime host package for a thin launcher stub package
+     * (for example, Gemini's launcher stub {@code com.google.android.apps.bard} which starts
+     * its conversation Activity inside {@code com.google.android.googlequicksearchbox} and exits),
+     * or {@code null} for all ordinary packages.
+     */
+    static String delegateHostPackage(String launchPackage) {
+        if (GEMINI_LAUNCHER_PACKAGE.equals(launchPackage)) {
+            return GOOGLE_HOST_PACKAGE;
+        }
+        return null;
+    }
+
+    static boolean hasLaunchDelegate(String launchPackage) {
+        return delegateHostPackage(launchPackage) != null;
+    }
+
+    static boolean isAllowedLaunchDelegate(String launchPackage, String candidatePackage) {
+        if (candidatePackage == null) return false;
+        String delegate = delegateHostPackage(launchPackage);
+        return delegate != null && delegate.equals(candidatePackage);
+    }
+
+    static boolean matchesRuntimePackage(String launchPackage, String candidatePackage) {
+        if (launchPackage == null || candidatePackage == null) return false;
+        return launchPackage.equals(candidatePackage) || isAllowedLaunchDelegate(launchPackage, candidatePackage);
+    }
+
+    /**
+     * Classifies a root task observed on {@code targetDisplay} during launch settling.
+     * Enforces exact display, user, token (when required), non-ownership by other workbench
+     * windows, and either direct package match or an explicitly allowlisted launch delegate.
+     */
+    static LaunchMatchKind classifyLaunchCandidate(String launchPackage, String candidateBasePackage,
+                                                   int targetUser, int candidateUser,
+                                                   int targetDisplay, int candidateDisplay,
+                                                   boolean requireToken, Object candidateToken,
+                                                   boolean ownedByOtherWindow) {
+        if (launchPackage == null || candidateBasePackage == null || ownedByOtherWindow) {
+            return LaunchMatchKind.NONE;
+        }
+        if (candidateDisplay != targetDisplay || candidateUser != targetUser) {
+            return LaunchMatchKind.NONE;
+        }
+        if (requireToken && candidateToken == null) {
+            return LaunchMatchKind.NONE;
+        }
+        if (launchPackage.equals(candidateBasePackage)) {
+            return LaunchMatchKind.DIRECT;
+        }
+        if (isAllowedLaunchDelegate(launchPackage, candidateBasePackage)) {
+            return LaunchMatchKind.DELEGATE;
+        }
+        return LaunchMatchKind.NONE;
+    }
+
+    /**
+     * When a known launcher stub is still briefly visible on the target display, allow a short
+     * bounded settle window for its delegate host task to replace it before falling back to
+     * accepting the launcher package itself.
+     */
+    static boolean shouldWaitForLaunchDelegate(String launchPackage, int directOnlyPolls,
+                                               int attempt, int maxAttempts) {
+        return hasLaunchDelegate(launchPackage)
+                && directOnlyPolls <= DELEGATE_TRAMPOLINE_SETTLE_POLLS
+                && attempt + 1 < maxAttempts;
+    }
+
+    /**
+     * Returns true when a pre-existing delegate host task observed before launch must be protected
+     * from being pulled onto a newly created virtual display: any task on another non-zero display,
+     * or any task on display 0 that is currently visible or in a non-fullscreen/multi-window mode.
+     * Invisible fullscreen background tasks on display 0 remain eligible for Android's own normal
+     * relaunch reuse (for example, reopening Gemini after exiting the workbench).
+     */
+    static boolean isProtectedPreExistingDelegateRoot(int displayId, boolean visible,
+                                                      int windowingMode, String windowingModeName) {
+        if (displayId > 0) return true;
+        if (displayId == 0) {
+            if (visible) return true;
+            return windowingMode != WINDOWING_MODE_UNDEFINED
+                    && !isResumableFullscreenWindowingMode(windowingMode, windowingModeName);
+        }
+        return false;
+    }
+
+    /**
+     * Strict identity check required before actively moving a task back to its prior display.
+     * Unlike conservative exclusion (which rejects any ambiguous id or token overlap), active
+     * cross-display migration requires matching userId, taskId, and token (when required).
+     */
+    static boolean matchesStrictTaskIdentity(int expectedUser, int expectedTaskId, Object expectedToken,
+                                             int actualUser, int actualTaskId, Object actualToken,
+                                             boolean requireToken) {
+        if (expectedUser < 0 || expectedTaskId < 0 || actualUser != expectedUser || actualTaskId != expectedTaskId) {
+            return false;
+        }
+        return !requireToken || (expectedToken != null && expectedToken.equals(actualToken));
+    }
 
     // Keep successful launches, clones and additional instances on their existing paths.
     static boolean allowLauncherRetry(String manufacturer, String pkg, int user, boolean additional) {
@@ -87,9 +197,28 @@ final class LiveLaunchPolicy {
                 || lower.contains("embedded");
     }
 
+    static boolean canRestorePictureInPicture(int mode, int activityType, int rootCount, boolean visible,
+                                              int display, int user, int task, Object token,
+                                              int actualDisplay, int actualUser, int actualTask, Object actualToken) {
+        return mode == WINDOWING_MODE_PINNED && activityType == ACTIVITY_TYPE_STANDARD
+                && visible && rootCount == 1 && display > 0 && actualDisplay == display
+                && user >= 0 && actualUser == user && task >= 0 && actualTask == task
+                && token != null && token.equals(actualToken);
+    }
+
     static boolean isResumableFullscreenWindowingMode(int windowingMode, String windowingModeName) {
         return windowingMode == WINDOWING_MODE_FULLSCREEN
                 || isVendorMagicWindowMode(windowingMode, windowingModeName);
+    }
+
+    // PiP can be absent from getRecentTasks even while its root is visible. A new launcher
+    // intent may still reuse that task, carrying its small bounds onto the virtual display.
+    static boolean conflictsWithVisibleWindow(int display, int owner, int user, boolean visible,
+                                               String target, String base, String top,
+                                               int mode, String modeName) {
+        return display == 0 && owner == user && user >= 0 && visible && target != null
+                && (target.equals(base) || target.equals(top))
+                && mode != WINDOWING_MODE_UNDEFINED && !isResumableFullscreenWindowingMode(mode, modeName);
     }
 
     /**
@@ -219,8 +348,8 @@ final class LiveLaunchPolicy {
         if (afterRoots != null) {
             for (RootSnapshot root : afterRoots) {
                 if (root.userId != targetUser) continue;
-                boolean baseMatch = packageName.equals(root.basePackage);
-                boolean topMatch = packageName.equals(root.topPackage);
+                boolean baseMatch = matchesRuntimePackage(packageName, root.basePackage);
+                boolean topMatch = matchesRuntimePackage(packageName, root.topPackage);
                 if ((baseMatch || topMatch) && root.displayId != targetDisplay) {
                     if (!isEscapedAfterLaunch(root, beforeRoots)) continue;
                     if (root.displayId == 0) {
@@ -231,7 +360,7 @@ final class LiveLaunchPolicy {
             }
             for (RootSnapshot root : afterRoots) {
                 if (root.displayId == targetDisplay && root.userId == targetUser && root.basePackage != null
-                        && !packageName.equals(root.basePackage)) {
+                        && !matchesRuntimePackage(packageName, root.basePackage)) {
                     return "此应用在目标显示器被跨包中转至 " + root.basePackage + "，已撤销窗口";
                 }
             }

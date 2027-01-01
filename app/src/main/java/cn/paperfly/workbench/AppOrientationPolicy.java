@@ -1,5 +1,8 @@
 package cn.paperfly.workbench;
 
+import cn.paperfly.workbench.model.WindowPreferences.ScreenOrientation;
+import cn.paperfly.workbench.model.WorkspaceMode;
+
 /**
  * Pure-Java classification and host rotation override policy for a foreground virtual-display
  * Activity's requested orientation (e.g., video fullscreen requesting landscape on a compact phone).
@@ -25,6 +28,28 @@ final class AppOrientationPolicy {
         PORTRAIT,
         MINI_PROGRAM_PORTRAIT,
         LOCKED
+    }
+
+    enum Direction {
+        AUTO("自动", "跟随系统旋转，单主窗专注时响应横屏请求"),
+        PORTRAIT("竖屏", "工作台保持竖向，横屏应用可能出现留边"),
+        LANDSCAPE("横屏", "工作台保持横向，竖屏应用可能出现留边");
+
+        final String label, detail;
+        Direction(String label, String detail) {
+            this.label = label;
+            this.detail = detail;
+        }
+
+        int target(boolean naturalLandscape, int currentRotation) {
+            if (this == AUTO) return -1;
+            if (this == PORTRAIT) return portraitSurfaceRotation(naturalLandscape);
+            return targetOverrideRotation(naturalLandscape, Request.SENSOR_LANDSCAPE, currentRotation);
+        }
+    }
+
+    static boolean directionAvailable(boolean compactPhone, boolean multiWindow, boolean letterboxed) {
+        return compactPhone && !multiWindow && !letterboxed;
     }
 
     private AppOrientationPolicy() {}
@@ -65,16 +90,91 @@ final class AppOrientationPolicy {
         }
     }
 
+    // A manual choice takes precedence over app requests and auto-rotate, including on tablets.
+    // Keep the current side when already on the chosen axis.
+    static int manualRotation(ScreenOrientation choice, boolean naturalLandscape, int currentRotation,
+                              boolean multiWindow, boolean letterboxed) {
+        if (choice == ScreenOrientation.AUTO || multiWindow || letterboxed) return -1;
+        boolean landscape = choice == ScreenOrientation.LANDSCAPE;
+        if (isLandscapeSurfaceRotation(naturalLandscape, currentRotation) == landscape) return currentRotation;
+        return landscape ? (naturalLandscape ? RotationHysteresisPolicy.ROTATION_0
+                : RotationHysteresisPolicy.ROTATION_90) : portraitSurfaceRotation(naturalLandscape);
+    }
+
     static boolean isLandscapeRequest(Request request) {
         return request == Request.LANDSCAPE
                 || request == Request.REVERSE_LANDSCAPE
                 || request == Request.SENSOR_LANDSCAPE;
     }
 
+    /**
+     * A manifest-portrait Activity that dynamically calls {@code setRequestedOrientation} with a
+     * landscape mode (e.g., live-stream or fullscreen video player) is no longer fixed-portrait.
+     */
+    static boolean isEffectiveFixedPortrait(boolean manifestFixedPortrait, int requestedOrientation) {
+        return manifestFixedPortrait && !isLandscapeRequest(classify(requestedOrientation));
+    }
+
+    /**
+     * Whether the current workbench layout should track a foreground virtual-display window's
+     * runtime orientation requests (including {@code SCREEN_ORIENTATION_LOCKED} continuity).
+     *
+     * <p>External displays, invalid/unready primary windows, split/freeform multi-app cards,
+     * multi-window floating-control modes, and One Step with a pinned top video never drive host
+     * rotation. App-driven landscape overrides are further restricted to local Stage when no
+     * other mini-windows are exposed in a visible rail ({@code railHidden || openCardCount <= 1}).
+     */
+    static boolean tracksWorkbenchAppOrientation(WorkspaceMode mode, boolean externalStage,
+                                                 boolean primaryValid, int primaryCardApps,
+                                                 int openCardCount, boolean railHidden,
+                                                 boolean oneStepVideoActive,
+                                                 boolean miniProgramActive) {
+        if (externalStage || !primaryValid || primaryCardApps != 1 || mode == null) {
+            return false;
+        }
+        if (mode != WorkspaceMode.STAGE && mode != WorkspaceMode.ONE_STEP) {
+            return false;
+        }
+        if (mode == WorkspaceMode.ONE_STEP && oneStepVideoActive) {
+            return false;
+        }
+        if (miniProgramActive) {
+            return true;
+        }
+        return mode == WorkspaceMode.STAGE && (railHidden || openCardCount <= 1);
+    }
+
+    /**
+     * Resolves the effective foreground app orientation request that may drive host rotation on a
+     * compact phone in {@link ScreenOrientation#AUTO} mode.
+     */
+    static Request resolveWorkbenchAppRequest(WorkspaceMode mode, boolean externalStage,
+                                              boolean primaryValid, int primaryCardApps,
+                                              int openCardCount, boolean railHidden,
+                                              boolean oneStepVideoActive,
+                                              boolean miniProgramActive,
+                                              int primaryRequestedOrientation) {
+        if (!tracksWorkbenchAppOrientation(mode, externalStage, primaryValid, primaryCardApps,
+                openCardCount, railHidden, oneStepVideoActive, miniProgramActive)) {
+            return Request.NONE;
+        }
+        if (miniProgramActive) {
+            return Request.MINI_PROGRAM_PORTRAIT;
+        }
+        return classify(primaryRequestedOrientation);
+    }
+
+    static boolean changesAxis(int from, int to) {
+        return from >= 0 && to >= 0 && ((from ^ to) & 1) != 0;
+    }
+
     static boolean isLandscapeSurfaceRotation(boolean naturalLandscape, int surfaceRotation) {
-        boolean rotated90or270 = surfaceRotation == RotationHysteresisPolicy.ROTATION_90
+        if (naturalLandscape) {
+            return surfaceRotation == RotationHysteresisPolicy.ROTATION_0
+                    || surfaceRotation == RotationHysteresisPolicy.ROTATION_180;
+        }
+        return surfaceRotation == RotationHysteresisPolicy.ROTATION_90
                 || surfaceRotation == RotationHysteresisPolicy.ROTATION_270;
-        return naturalLandscape ? !rotated90or270 : rotated90or270;
     }
 
     static int portraitSurfaceRotation(boolean naturalLandscape) {
@@ -116,7 +216,7 @@ final class AppOrientationPolicy {
      */
     static boolean shouldApplyAppOverride(boolean compactPhone, boolean multiWindow,
                                           boolean letterboxDetected, Request request) {
-        return compactPhone && !multiWindow && !letterboxDetected
+        return directionAvailable(compactPhone, multiWindow, letterboxDetected)
                 && (request == Request.MINI_PROGRAM_PORTRAIT || isLandscapeRequest(request));
     }
 
@@ -168,15 +268,21 @@ final class AppOrientationPolicy {
                                             int preOverrideRotation, int currentSurfaceRotation,
                                             int lastSensorRotation) {
         int portrait = portraitSurfaceRotation(naturalLandscape);
+        // A player can release fullscreen with PORTRAIT even when it did not turn the
+        // workspace sideways. Don't resize it twice as the sensor takes control again.
+        if (newRequest == Request.PORTRAIT
+                && isLandscapeSurfaceRotation(naturalLandscape, preOverrideRotation)
+                && isLandscapeSurfaceRotation(naturalLandscape, currentSurfaceRotation)
+                && isLandscapeSurfaceRotation(naturalLandscape, lastSensorRotation)) {
+            return currentSurfaceRotation;
+        }
         // A mini program can open in landscape and leave the phone upright. Replaying
         // the old landscape side here would cause a second rotation a moment later.
         if (newRequest == Request.PORTRAIT
                 || (currentSurfaceRotation == portrait && lastSensorRotation == portrait)) {
             return portrait;
         }
-        if (lastSensorRotation >= RotationHysteresisPolicy.ROTATION_0
-                && lastSensorRotation <= RotationHysteresisPolicy.ROTATION_270
-                && isLandscapeSurfaceRotation(naturalLandscape, lastSensorRotation)) {
+        if (isLandscapeSurfaceRotation(naturalLandscape, lastSensorRotation)) {
             return isLandscapeSurfaceRotation(naturalLandscape, currentSurfaceRotation)
                     ? currentSurfaceRotation
                     : lastSensorRotation;

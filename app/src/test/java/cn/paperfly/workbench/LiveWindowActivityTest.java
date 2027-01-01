@@ -33,6 +33,35 @@ public class LiveWindowActivityTest {
     private static LiveWindowActivity.Task task(int id,int display,int user,boolean focused){
         return new LiveWindowActivity.Task(id,display,user,new Object(),focused);
     }
+    @Test public void pauseRetainsOnlyTheUnchangedHiddenReceiverAboveItsCaller(){
+        Window window=new Window(4,0);
+        var caller=new LiveWindowActivity.Task(11,4,0,"caller",false,true,false);
+        window.remembered=caller;
+        var picker=new LiveWindowActivity.Task(12,4,0,"relay",false,true,true,"Picker");
+        var hidden=new LiveWindowActivity.Task(12,4,0,"relay",false,true,false,"Picker");
+        assertNull(LiveWindowActivity.PausedOverlay.capture(window,Arrays.asList(picker,task(13,4,0))));
+        var saved=LiveWindowActivity.PausedOverlay.capture(window,Arrays.asList(picker,caller));
+        assertNotNull(saved);
+        window.active=false;
+        assertEquals("relay",saved.restore(window,Arrays.asList(caller,hidden)));
+        assertNull(saved.restore(window,Arrays.asList(caller,picker)));
+        assertNull(saved.restore(window,Arrays.asList(caller,hidden,task(14,4,0))));
+        assertNull(saved.restore(window,Arrays.asList(caller,new LiveWindowActivity.Task(12,4,999,"relay",false,true,false,"Picker"))));
+        assertNull(saved.restore(window,Arrays.asList(caller,new LiveWindowActivity.Task(12,4,0,"relay",false,true,false,"Home"))));
+        assertNull(saved.restore(window,Arrays.asList(caller,new LiveWindowActivity.Task(12,4,0,"other",false,true,false,"Picker"))));
+        assertNull(saved.restore(window,Arrays.asList(caller,new LiveWindowActivity.Task(12,9,0,"relay",false,true,false,"Picker"))));
+    }
+    @Test public void batchPausePairsAreDisplayLocalUniqueAndUnambiguous(){
+        var a=task(1,8,0);var b=task(2,9,0);var c=task(3,8,0);var d=task(4,9,0);
+        var batch=Arrays.asList(a,b,c,d,task(5,10,0));
+        assertEquals(Arrays.asList(a,c),LiveWindowActivity.PausedOverlay.pairAt(batch,0));
+        assertEquals(Arrays.asList(b,d),LiveWindowActivity.PausedOverlay.pairAt(batch,1));
+        for(int i=2;i<batch.size();i++)assertNull(LiveWindowActivity.PausedOverlay.pairAt(batch,i));
+        var ambiguous=Arrays.asList(a,b,c,task(6,8,0));
+        for(int i=0;i<ambiguous.size();i++)assertNull(LiveWindowActivity.PausedOverlay.pairAt(ambiguous,i));
+        assertNull(LiveWindowActivity.PausedOverlay.pairAt(Arrays.asList(a,b),0));
+    }
+
     private static final class Call {
         final List<LiveWindowActivity.Task> tasks;
         final boolean active;
@@ -84,6 +113,62 @@ public class LiveWindowActivityTest {
         LiveWindowActivity.Result result=LiveWindowActivity.setActive(windows,displays,active,backend);
         assertNotNull(result.detail);
         return result;
+    }
+
+    @Test public void pausedOriginalSurvivesRelayFinishBeforeOrAfterHandoffSnapshot() throws Exception {
+        for (boolean alreadyFinished : new boolean[]{false, true}) {
+            Window target = new Window(12, 0);
+            LiveWindowActivity.Task original = task(31, 12, 0, true);
+            target.remembered = original;
+            Fake pause = new Fake(original);
+            assertTrue(change(List.of(target), new int[]{12}, false, pause).success);
+            assertFalse(pause.calls.get(0).active);
+            assertTrue(pause.calls.get(0).tokens.contains(original.token));
+
+            LiveWindowActivity.Task hidden = new LiveWindowActivity.Task(
+                    31, 12, 0, original.token, false, true, false);
+            LiveWindowActivity.Task relay = task(32, 12, 0, true);
+            Fake moved = alreadyFinished ? new Fake(hidden) : new Fake(relay, hidden);
+            assertTrue(LiveWindowActivity.resumeAfterHandoff(target,
+                    alreadyFinished ? null : relay.token, moved).success);
+            Call reveal = moved.calls.get(0);
+            assertTrue(reveal.active);
+            assertTrue(reveal.tasks.contains(hidden));
+            assertTrue(reveal.tokens.contains(original.token));
+            assertEquals(!alreadyFinished, reveal.tokens.contains(relay.token));
+            assertFalse(target.tokens.contains(relay.token));
+
+            Fake remaining = new Fake(original);
+            assertTrue(LiveWindowActivity.resume(List.of(target), new int[]{12}, remaining,
+                    () -> fail("original must still be tracked")).success);
+            assertTrue(remaining.calls.isEmpty());
+            assertTrue(LiveWindowActivity.runInputIfActive(
+                    java.util.Map.of(12, target), 12, () -> {}));
+        }
+    }
+
+    @Test public void activeFlagCannotMaskInvisibleRootBehindVisibleRelay() {
+        Window target = new Window(12, 0);
+        LiveWindowActivity.Task hidden = new LiveWindowActivity.Task(
+                31, 12, 0, new Object(), false, true, false);
+        target.tokens.add(hidden.token);
+        Fake backend = new Fake(task(32, 12, 0, true), hidden);
+        LiveWindowActivity.Result result = change(List.of(target), new int[]{12}, true, backend);
+        assertTrue(result.success);
+        assertFalse(result.stateChanged);
+        assertEquals(List.of(32, 31), backend.calls.get(0).ids());
+        assertTrue(backend.calls.get(0).tokens.contains(hidden.token));
+    }
+
+    @Test public void failedHandoffRevealLeavesPausedWindowRetryable() {
+        Window target = new Window(12, 0, false);
+        LiveWindowActivity.Task original = task(31, 12, 0);
+        Fake backend = new Fake(original);
+        backend.failures = 2;
+        assertFalse(LiveWindowActivity.resumeAfterHandoff(target, null, backend).success);
+        assertFalse(target.active);
+        assertTrue(change(List.of(target), new int[]{12}, true, backend).success);
+        assertTrue(target.active);
     }
 
     @Test public void nullDisplayListIsRejectedWithoutReadingTasks(){
@@ -629,5 +714,51 @@ public class LiveWindowActivityTest {
         assertTrue(result.stateChanged);
         assertArrayEquals(new int[]{11},result.changedDisplays());
         assertTrue(paused.active);
+    }
+
+    @Test public void resumeRevealsOwnersOwnTaskWithoutMutatingCoResidentCrossUserShareOverlay(){
+        Window mainWeChat=new Window(10,0,false);
+        LiveWindowActivity.Task ownTask=new LiveWindowActivity.Task(101,10,0,new Object(),false,true,false);
+        LiveWindowActivity.Task cloneShareOverlay=new LiveWindowActivity.Task(305,10,999,new Object(),true,true,true);
+        mainWeChat.tokens.add(ownTask.token);
+        Fake fake=new Fake(cloneShareOverlay,ownTask);
+
+        LiveWindowActivity.Result resumed=change(List.of(mainWeChat),new int[]{10},true,fake);
+        assertTrue(resumed.detail,resumed.success);
+        assertTrue(mainWeChat.active);
+        assertEquals(1,fake.calls.size());
+        assertEquals(List.of(101),fake.calls.get(0).ids());
+        assertEquals(Collections.singleton(ownTask.token),fake.calls.get(0).tokens);
+        assertFalse(mainWeChat.tokens.contains(cloneShareOverlay.token));
+
+        // Pausing a display that still holds a cross-user overlay must continue to fail closed.
+        Fake pauseFake=new Fake(cloneShareOverlay,ownTask);
+        LiveWindowActivity.Result paused=change(List.of(mainWeChat),new int[]{10},false,pauseFake);
+        assertFalse(paused.success);
+        assertTrue(pauseFake.calls.isEmpty());
+        assertTrue(mainWeChat.active);
+    }
+
+    @Test public void resumeStillRejectsForeignOnlyDisplayAndBackgroundRestoreSkipsIt(){
+        Window mainWeChat=new Window(10,0,false);
+        Window otherApp=new Window(11,0,false);
+        LiveWindowActivity.Task foreignOnly=task(305,10,999,true);
+        LiveWindowActivity.Task ownOther=task(201,11,0,false);
+
+        Fake directResume=new Fake(foreignOnly);
+        LiveWindowActivity.Result rejected=change(List.of(mainWeChat),new int[]{10},true,directResume);
+        assertFalse(rejected.success);
+        assertEquals(-1,rejected.emptyDisplay);
+        assertTrue(directResume.calls.isEmpty());
+        assertFalse(mainWeChat.active);
+
+        Fake background=new Fake(foreignOnly,ownOther);
+        LiveWindowActivity.Result restored=LiveWindowActivity.restoreForBackground(
+                List.of(mainWeChat,otherApp),background);
+        assertTrue(restored.detail,restored.success);
+        assertEquals(1,background.calls.size());
+        assertEquals(List.of(201),background.calls.get(0).ids());
+        assertFalse(mainWeChat.active);
+        assertFalse(otherApp.active);
     }
 }

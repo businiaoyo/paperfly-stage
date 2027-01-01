@@ -73,7 +73,7 @@ Video timestamp: [Switching across three apps (02:55)](https://www.bilibili.com/
 
 ![Left: PC Windows switching Notes to a 9:16 portrait window; Right: Infinite Canvas pinch-to-zoom and partial window cropping](docs/showcase/pc-infinite.gif)
 
-- **PC Windows** ([03:08](https://www.bilibili.com/video/BV1kn2GzgECa/?t=188)): Familiar desktop windowing with draggable title bars, corner resizing, desktop shortcuts, and a bottom taskbar. Open the title bar's three-dot menu to snap an app to phone-friendly ratios like `9:16` or `3:4`, lock aspect ratio, or pin a window on top. Useful on a tablet by itself and especially natural on an external monitor.
+- **PC Windows** ([03:08](https://www.bilibili.com/video/BV1kn2GzgECa/?t=188)): Familiar desktop windowing with draggable title bars, corner resizing, desktop shortcuts, and a bottom taskbar. In development builds, choose a compact, standard, or tall taskbar under Start → Desktop settings → Taskbar height. Open the title bar's three-dot menu to snap an app to phone-friendly ratios like `9:16` or `3:4`, lock aspect ratio, or pin a window on top. Useful on a tablet by itself and especially natural on an external monitor.
 - **Infinite Canvas** ([03:39](https://www.bilibili.com/video/BV1kn2GzgECa/?t=219)): A zoomable, pannable workspace with a corner minimap. Pinch out to inspect apps placed off-screen, or open a window's `··· → 拼装` menu to crop and keep only the part of an app you actually need (use **还原窗** to restore it). Honestly, this mode was originally built with AR glasses in mind — feel free to experiment with it on phones and tablets.
 
 ## On Portrait Phones
@@ -85,6 +85,8 @@ Everything in 2.0 also runs on phones. In portrait orientation, these three mode
 - **Ribbon** ([04:07](https://www.bilibili.com/video/BV1kn2GzgECa/?t=247)): Keeps your active app nearly full-width while leaving neighboring apps peeking along the left and right edges for one-tap switching.
 - **Stage** ([04:28](https://www.bilibili.com/video/BV1kn2GzgECa/?t=268)): Defaults to a horizontal top rail on portrait screens. Tap a card to swap, drag it down to split vertically, or move the rail to the side if you prefer one-handed reach.
 - **Classic** ([03:57](https://www.bilibili.com/video/BV1kn2GzgECa/?t=237)): A nod to classic one-handed multitasking, with quick top-bar switching and **钉视频** to keep a video playing at the top while you switch freely between apps below.
+
+**Screen orientation** — In the main workbench menu, choose **Lock landscape** or **Lock portrait** to keep the workbench in one orientation when switching apps. Your choice persists across restarts. Choose **Auto** to restore the usual rotation behavior.
 
 ## Floating Capsule & Cross-Window Drag
 
@@ -98,6 +100,8 @@ Everything in 2.0 also runs on phones. In portrait orientation, these three mode
 On devices that support video out, connect a monitor and select **外接显示器 → 扩展大屏**. Paired with **PC Windows**, you get a clean desktop workspace on the big screen.
 
 Even if your monitor isn't a touchscreen, your phone or tablet automatically turns into a tuned trackpad supporting Mac-style **one-finger pointer movement, two-finger scrolling, and three-finger window dragging**. Clicking an input field on the monitor lets you type right from your device's keyboard, and resolution, refresh rate, and gesture behavior can be tuned in settings.
+
+When your phone or tablet forwards mouse input to **PC Windows**, adjust the speed under **外接显示器 → 鼠标速度** (External display → Mouse speed). The default is 50%. For mice that report only coordinates, the pointer gradually covers more distance near the phone’s edges so you can reach all four sides of the monitor. Hovering and dragging follow the same path in both directions. The trackpad has its own sensitivity setting.
 
 ![External display running PC Windows while the phone acts as a trackpad with three-finger window dragging](docs/showcase/external-display.gif)
 
