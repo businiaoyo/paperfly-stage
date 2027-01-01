@@ -1211,6 +1211,10 @@ final class TransferDragController implements VirtualDisplayDragCatcher.Listener
             if (option.kind == TransferPolicy.ActionOption.Kind.PASTE_TEXT) {
                 String textToPaste = option.overrideText != null ? option.overrideText : payload.text;
                 adapter.pasteTextToTarget(request, textToPaste, msg -> finish(request, msg));
+            } else if (option.kind == TransferPolicy.ActionOption.Kind.PASTE_IMAGE) {
+                retained = true;
+                if (payload == grabbedImagePayload) grabbedImageRetained = true;
+                adapter.pasteImagesToTarget(request, payload, msg -> finish(request, msg));
             } else {
                 retained = true;
                 if (payload == grabbedImagePayload) grabbedImageRetained = true;

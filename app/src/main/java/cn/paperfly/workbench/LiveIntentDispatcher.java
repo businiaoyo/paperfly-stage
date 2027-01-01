@@ -102,6 +102,46 @@ final class LiveIntentDispatcher {
         }
     }
 
+    /**
+     * Companion packages that receive trampolined share/clipboard URIs from a shell app
+     * (e.g. Gemini's Bard shell app runs its live UI inside the Google app).
+     */
+    static List<String> companionPackages(String packageName) {
+        if ("com.google.android.apps.bard".equals(packageName)) {
+            return java.util.Collections.singletonList("com.google.android.googlequicksearchbox");
+        }
+        if ("com.google.android.googlequicksearchbox".equals(packageName)) {
+            return java.util.Collections.singletonList("com.google.android.apps.bard");
+        }
+        return java.util.Collections.emptyList();
+    }
+
+    static List<String> grantToPackages(Context host, List<String> packages, String[] uris) {
+        List<String> grantedRecipients = new ArrayList<>();
+        if (host == null || packages == null || packages.isEmpty() || uris == null || uris.length == 0) {
+            return grantedRecipients;
+        }
+        for (String pkg : packages) {
+            if (pkg == null || pkg.isEmpty() || !PACKAGE_NAME.matcher(pkg).matches()) continue;
+            int granted = 0;
+            try {
+                for (String uri : uris) {
+                    host.grantUriPermission(pkg, Uri.parse(uri), READ);
+                    granted++;
+                }
+                grantedRecipients.add(pkg);
+            } catch (RuntimeException ignored) {
+                for (int i = 0; i < granted; i++) revokeReadGrant(host, pkg, uris[i]);
+            }
+        }
+        return grantedRecipients;
+    }
+
+    static void revokeFromPackages(Context host, List<String> recipients, String[] uris) {
+        if (host == null || recipients == null || uris == null) return;
+        for (String recipient : recipients) revokeFromHost(host, recipient, uris);
+    }
+
     static void revokeFromHost(Context host, String grantRecipient, String[] uris) {
         if (grantRecipient == null || uris == null) return;
         for (String uri : uris) revokeReadGrant(host, grantRecipient, uri);
