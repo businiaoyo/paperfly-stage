@@ -664,10 +664,6 @@ final class DesktopTaskbar extends FrameLayout {
 
     View workspaceAnchor() { return leftZone; }
 
-    View startAnchor() {
-        return startButton;
-    }
-
     View trayAnchor() {
         return trayChevron.getVisibility() == VISIBLE ? trayChevron : trayPill;
     }

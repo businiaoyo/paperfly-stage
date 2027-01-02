@@ -1187,7 +1187,7 @@ public final class StageActivity extends Activity {
                 if(desktopMode()&&w!=null&&!ending&&!paused&&!switchingDefinition)remove(w);
             }
             public void arrange(){showDesktopSettings();}
-            public void startMenu(){showDesktopStart();}
+            public void startMenu(){if(desktopMenuReady())pickApp();}
             public void workspaceMenu(){
                 if(desktopMode()&&!ending&&!paused&&!switchingDefinition)windowMenu();
             }
@@ -5186,31 +5186,6 @@ public final class StageActivity extends Activity {
         if(!desktopMenuReady())return;
         new DockPreferencesPanel(this,()->draft.snapshot().options,this::updateOptions,
                 this::showWorkbenchDialog,this::dockAppLabel,dockFolders,true).pickPins(null);
-    }
-    private void showDesktopStart(){
-        if(!desktopMenuReady())return;
-        appPanel=DesktopPanels.start(this,desktopController.startAnchor(),new AppPanel.Host(){
-            public List<AppPanel.Item> selected(){
-                List<AppPanel.Item> result=new ArrayList<>();
-                for(int i=0;i<desktop.size();i++){
-                    AppWindow w=byWindowId(desktop.recentId(i));
-                    if(w!=null&&!w.removed&&!w.closing)
-                        result.add(new AppPanel.Item(w.id,w.component,w.name,i==0,w.ready,w.failed,i,desktop.size(),w.userId));
-                }
-                return result;
-            }
-            public boolean supportsClones(){return true;}
-            public void add(String component){add(component,0);}
-            public void add(String component,int userId){openDesktopShortcut(new AppTarget(component,userId));}
-            public void select(int id){
-                AppWindow w=byId(id);
-                if(desktopMode()&&!ending&&!paused&&!switchingDefinition&&w!=null&&!w.removed&&!w.closing)
-                    StageActivity.this.select(w);
-            }
-            public void remove(int id){}
-            public void move(int id,int delta){}
-        },this::recentAppsForPicker,savedWorkspaces,this::openCombinationFromPicker);
-        showAppPanel(appPanel,true);
     }
     private void withDesktopTaskWindow(int id,java.util.function.BiConsumer<AppWindow,DesktopSession.Window> action){
         if(!desktopMode()||ending||paused||switchingDefinition)return;

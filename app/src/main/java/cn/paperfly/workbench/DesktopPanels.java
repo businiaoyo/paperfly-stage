@@ -2,7 +2,6 @@ package cn.paperfly.workbench;
 
 import android.app.Activity;
 import android.content.Context;
-import android.view.View;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
@@ -14,7 +13,6 @@ import cn.paperfly.workbench.model.WindowPreferences.Option;
 import cn.paperfly.workbench.model.WindowPreferences.TaskbarHeight;
 
 import java.util.EnumMap;
-import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
@@ -24,13 +22,6 @@ import static cn.paperfly.workbench.WorkbenchUi.dp;
 /** PC launch and appearance actions are separate from the workbench's mode menu. */
 final class DesktopPanels {
     private DesktopPanels() {}
-
-    static AppPanel start(Activity activity, View anchor, AppPanel.Host host, Supplier<List<String>> recent,
-                          List<cn.paperfly.workbench.model.WorkspaceDefinition> saved,
-                          Consumer<cn.paperfly.workbench.model.WorkspaceDefinition> open) {
-        return new AppPanel(activity, host).forWorkbench(recent)
-                .withSavedCombinations(saved, open).asDesktopStart(anchor);
-    }
 
     static WorkbenchDialog settings(Activity activity, Supplier<WindowPreferences> preferences, Runnable addShortcut,
                                     Runnable pins, Runnable background, Consumer<WindowPreferences> apply) {
