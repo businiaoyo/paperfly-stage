@@ -62,6 +62,7 @@ import android.widget.Toast;
 import cn.paperfly.workbench.ParallelLayout.Axis;
 import cn.paperfly.workbench.external.ExternalPointerTarget;
 import cn.paperfly.workbench.data.LocalAppDpiPreferences;
+import cn.paperfly.workbench.data.WheelPagingPreferences;
 import cn.paperfly.workbench.data.WorkspacePersistence;
 import cn.paperfly.workbench.model.AppDpiOverride;
 import cn.paperfly.workbench.model.MenuPreferences;
@@ -316,6 +317,8 @@ public final class StageActivity extends Activity {
     private AppPanel appPanel;
     private android.app.Dialog activeDialog,memoryDialog,stageMenuDialog,spatialWindowMenu,desktopWindowMenu,windowActionMenu;
     private LocalAppDpiPreferences localAppDpiPreferences;
+    private WheelPagingPreferences wheelPagingPreferences;
+    private MouseWheelPager wheelPager;
     private int dialogNavGeneration;
     private Runnable backgroundPickReturn;
     private LinearLayout memoryRows,powerRows;
@@ -595,6 +598,9 @@ public final class StageActivity extends Activity {
             }
             if(updated){layoutDirty=true;relayout(false);}
         });
+        wheelPagingPreferences=WheelPagingPreferences.get(this);
+        wheelPagingPreferences.preload(worker);
+        wheelPager=new MouseWheelPager(main,wheelPagingPreferences,this::restoreFocusAfterWheelPaging);
         railActivity.setSupported(PlatformCapabilities.supportsRailPause(android.os.Build.VERSION.SDK_INT));
         metadataReader=new AppMetadataReader(this);
         rotationController=new StageRotationController(this);
@@ -1778,6 +1784,15 @@ public final class StageActivity extends Activity {
         public void replaceTile(){pickApp(null,target);}
         public void closeWindow(){remove(target);}
         public void merge(){editGroup();}
+        @Override public boolean wheelPagingSupported(){
+            return target.packageName!=null&&!target.packageName.isEmpty();
+        }
+        @Override public boolean wheelPagingEnabled(){
+            return wheelPagingPreferences!=null&&wheelPagingPreferences.enabled(target.packageName);
+        }
+        @Override public boolean setWheelPagingEnabled(boolean enabled){
+            return valid()?updateWheelPaging(target.packageName,enabled):wheelPagingEnabled();
+        }
     }
     private void showParallelTileMenu(String cardId,View anchor){
         AppWindow focused=inputTarget();
@@ -2082,12 +2097,32 @@ public final class StageActivity extends Activity {
             });
         }
     }
-    private final class AppWindow extends FrameLayout implements TextureView.SurfaceTextureListener,StageTouchScroll.Target,StageScrollLink.Endpoint,ExternalPointerTarget.App {
+    private final class AppWindow extends FrameLayout implements TextureView.SurfaceTextureListener,StageTouchScroll.Target,MouseWheelPager.Target,StageScrollLink.Endpoint,ExternalPointerTarget.App {
         private StageScrollLink.Sender touchSender=StageScrollLink.DIRECT;
         @Override public long scrollGeneration(android.graphics.Rect area){
             return touching?-1:zoomGeneration(area);
         }
         @Override public boolean sendScrollTouch(int expectedDisplay,MotionEvent event){
+            return display==expectedDisplay&&service!=null&&sendLocalMotion(this,event);
+        }
+        @Override public long wheelPagingGeneration(android.graphics.Rect area){
+            if(touching||ending||paused||stopped||externalPicker||activeDialog!=null
+                    ||dockDragging||resizing||removed||closing||returningToSystem||closeAfterOpen
+                    ||(dockPopover!=null&&dockPopover.isShowing())||!isShown()||getAlpha()<=0f
+                    ||!scrollReady(this)||(transferController!=null&&transferController.isArmedOrActive())
+                    ||!acceptsGenericMotion(this)||frameTimedOut||wakeGate.pending()
+                    ||(parallelMode()&&(parallelResizeAxis!=null
+                            ||(parallelWindowControls!=null&&parallelWindowControls.isPickingSlot())))
+                    ||(hyperMode()&&ribbon!=null&&ribbon.layout(false).isPartiallyOffScreen(windowId))
+                    ||(openCanvasMode()&&openCanvasOverlay!=null&&openCanvasOverlay.isPickingSlot()))return -1;
+            if(area!=null){
+                area.set(0,0,getWidth(),getHeight());
+                if(clipApplied&&!area.intersect(cachedClip))return -1;
+                if(slice!=null&&!area.intersect(slice.left,slice.top,slice.right,slice.bottom))return -1;
+            }
+            return ((long)display<<32)|(canvasRevision&0xffffffffL);
+        }
+        @Override public boolean sendWheelPagingTouch(int expectedDisplay,MotionEvent event){
             return display==expectedDisplay&&service!=null&&sendLocalMotion(this,event);
         }
         @Override public int scrollDisplay(){return display;}
@@ -2398,6 +2433,7 @@ public final class StageActivity extends Activity {
         }
         void setLiveDisplay(int next){
             if(display!=next)desktopMouse.forget(this);
+            if(display!=next&&wheelPager!=null)wheelPager.cancel(this);
             if(display!=next&&externalPresenter!=null)externalPresenter.interruptTouchScroll(this);
             int previous=display;
             display=next;
@@ -3136,6 +3172,7 @@ public final class StageActivity extends Activity {
             addView(texture,0,atOrigin(bufferEdge>0?bufferEdge:-1,bufferEdge>0?bufferEdge:-1));
         }
         @Override public void cancelTouch(){
+            if(wheelPager!=null)wheelPager.cancel(this);
             if(externalPresenter!=null)externalPresenter.interruptTouchScroll(this);
             if(supportsPlayerBrightness)playerBrightness.cancel(display);
             if(touching&&lastTouch!=null){
@@ -4743,6 +4780,7 @@ public final class StageActivity extends Activity {
     private void select(AppWindow w,Runnable after,NotificationRoutes.Opening notificationOpening,int notificationAttempt,int directedTarget){
         if(directedTarget>=0&&workspaceMode()!=WorkspaceMode.STAGE)return;
         if(!prepareSelection(w,notificationOpening))return;
+        if(wheelPager!=null)wheelPager.cancelForTargetSwitch(w);
         if(oneStepVideo.owns(w.id)&&w.ready&&!railNeedsResume(w)&&!stageSurfaceBlocksInput(w)){
             selectNow(w,after);
             return;
@@ -5068,6 +5106,7 @@ public final class StageActivity extends Activity {
         WorkspaceCard card=slots.card(w.id);
         if(card!=null)parallelTiles.focused(card.id);
         if(parallelFocus==w)return;
+        if(wheelPager!=null)wheelPager.cancelForTargetSwitch(w);
         AppWindow previous=parallelFocus==null?inputTarget():parallelFocus;
         keyboard.release(service,session);
         if(previous!=null&&previous!=w)previous.cancelTouch();
@@ -5595,6 +5634,7 @@ public final class StageActivity extends Activity {
     private void focusIndependentWindow(AppWindow w){
         selection.clear();
         if(slots.primary()==w.id)return;
+        if(wheelPager!=null)wheelPager.cancelForTargetSwitch(w);
         keyboard.release(service,session);
         slots.select(w.id);
         if(draft!=null)draft.options(draft.snapshot().options.remember(w.component));
@@ -5795,6 +5835,7 @@ public final class StageActivity extends Activity {
     }
     private boolean focusHyperWindow(AppWindow w,boolean reveal){
         if(w==null||w.removed||w.closing)return false;
+        if(w.id!=slots.primary()&&wheelPager!=null)wheelPager.cancelForTargetSwitch(w);
         syncHyperSession();
         // Stable canvases aren't re-probed in the background. Discard stale keyboard
         // geometry on return, including reports still in flight from the last focus.
@@ -6204,6 +6245,7 @@ public final class StageActivity extends Activity {
         if(openCanvasFocus==w)return;
         AppWindow previous=openCanvasFocus==null?inputTarget():openCanvasFocus;
         keyboard.release(service,session);
+        if(wheelPager!=null)wheelPager.cancelForTargetSwitch(w);
         if(previous!=null&&previous!=w)previous.cancelTouch();
         openCanvasFocus=w;
     }
@@ -8350,16 +8392,23 @@ public final class StageActivity extends Activity {
     private boolean dispatchStageTouchPipeline(MotionEvent event){
         if(ending||switchingDefinition)return true;
         if(board!=null&&board.tiltEnabled())board.observeTouch(event.getActionMasked());
-        if(event.getActionMasked()==MotionEvent.ACTION_DOWN){
+        boolean actionDown=event.getActionMasked()==MotionEvent.ACTION_DOWN;
+        if(actionDown){
             cancelTapRecovery();
             // Presentation can take window focus even when only the title bar
             // or desktop was hit and the phone never got a focus callback.
             if(externalStageActive()&&(touchLayer==null||!touchLayer.isDispatching()))focusGate.invalidate();
+            touchForwardedDown=false;
+            if(wheelPager!=null)wheelPager.cancelForTouch();
             desktopMouse.exit();
         }
-        if(transferController!=null&&deepPressDragConfig.twoFingerDrag&&!externalStageActive()
-                &&transferController.dispatchFingers(event,dispatchAfterTransferFingersRef))return true;
-        return dispatchAfterTransferFingers(event);
+        try{
+            if(transferController!=null&&deepPressDragConfig.twoFingerDrag&&!externalStageActive()
+                    &&transferController.dispatchFingers(event,dispatchAfterTransferFingersRef))return true;
+            return dispatchAfterTransferFingers(event);
+        }finally{
+            if(actionDown&&wheelPager!=null)wheelPager.finishTouchDown(touchForwardedDown);
+        }
     }
     private boolean dispatchAfterTransferFingers(MotionEvent event){
         boolean stageLocal=externalStageActive();
@@ -9341,6 +9390,7 @@ public final class StageActivity extends Activity {
     private void cancelPresentationTouches(){
         railOffset=railScrollFrame.takeOr(railOffset);
         interruptRailScroll();
+        if(wheelPager!=null)wheelPager.cancel();
         desktopMouse.exit();
         if(oneStepController!=null)oneStepController.cancelVideoDrag();
         cancelCornerDrag();
@@ -9746,6 +9796,7 @@ public final class StageActivity extends Activity {
         cancelHyperDrag();
         if(openCanvasFocus==w){keyboard.release(service,session);openCanvasFocus=null;}
         spatial.remove(w.windowId);
+        if(wheelPager!=null)wheelPager.cancel(w);
         desktopMouse.forget(w);
         desktopController.remove(w.windowId);
         stageSurfaceFailures.remove(w.display);
@@ -10862,6 +10913,7 @@ public final class StageActivity extends Activity {
         returnScreenOffFocus();
         main.removeCallbacks(startupTimeout);
         if(entryStatus!=null&&!ending)entryStatus.clear();
+        if(wheelPager!=null)wheelPager.cancelForLifecycle();
         desktopMouse.exit();
         if(externalPresenter!=null)externalPresenter.onPause();
         cancelCornerDrag();
@@ -11807,6 +11859,7 @@ public final class StageActivity extends Activity {
     }
     @Override protected void onStop(){
         releasePictureExitFrame();
+        if(wheelPager!=null)wheelPager.cancelForLifecycle();
         main.removeCallbacks(deferredBackgroundHandoff);
         clearLauncherPin();
         super.onStop();stopped=true;restartingFromStop=false;suppressUserLeaveUntilUptimeMs=0L;if(pendingNotification!=null)finishNotification(null);releaseAllDisplayMirrors();syncKeepScreenOn();syncTouchLayer();main.removeCallbacks(memoryTick);stopPowerSampling();
@@ -11858,6 +11911,7 @@ public final class StageActivity extends Activity {
     @Override protected void onDestroy(){
         removeSettingsBackdrop();
         releasePictureExitFrame();
+        if(wheelPager!=null)wheelPager.cancelForLifecycle();
         if(entryStatus!=null)entryStatus.clear();
         main.removeCallbacks(pinFocusTimeout);
         suppressUserLeaveUntilUptimeMs=0L;
@@ -11873,6 +11927,7 @@ public final class StageActivity extends Activity {
         railScrollFrame.flush();
         interruptRailScroll();
         releasePictureExitFrame();
+        if(wheelPager!=null)wheelPager.cancelForLifecycle();
         desktopMouse.exit();
         if(oneStepController!=null)oneStepController.cancelVideoDrag();
         if(externalPresenter!=null)externalPresenter.cancelInput();
@@ -14115,6 +14170,7 @@ public final class StageActivity extends Activity {
     }
     private void showWorkbenchDialog(android.app.Dialog dialog,boolean preferLocalPhone){
         cancelTapRecovery();
+        if(wheelPager!=null)wheelPager.cancel();
         desktopMouse.exit();
         if(externalAppPicker()!=null)appPanel.dismiss();
         if(splitDivider!=null)splitDivider.cancel();
@@ -14234,7 +14290,7 @@ public final class StageActivity extends Activity {
         if((previous==WorkspaceMode.OPEN_CANVAS||previous==WorkspaceMode.PARALLEL)&&mode!=previous)
             deactivateAllDisplayMirrors();
         if(previous!=mode)returningFromTiles=previous==WorkspaceMode.PARALLEL&&mode==WorkspaceMode.STAGE;
-        if(previous!=mode)desktopMouse.exit();
+        if(previous!=mode){if(wheelPager!=null)wheelPager.cancel();desktopMouse.exit();}
         boolean modeChanged=presentation.setWorkspaceMode(mode);
         boolean oneStepChanged=modeChanged&&(previous==WorkspaceMode.ONE_STEP||oneStepMode());
         if(modeChanged){
@@ -16296,8 +16352,27 @@ public final class StageActivity extends Activity {
             if(desktopMode()&&refreshRatePolicy.maxRefreshRate()>0f
                     &&refreshRatePolicy.onInput(SystemClock.uptimeMillis(),true))syncHostRefreshRate(false);
             if(externalPresenter!=null&&externalPresenter.acquireTouchScroll(w,w.packageName,w.canvasDensity,e))return true;
+            boolean companionSynthetic=externalPresenter!=null&&externalPresenter.isDispatchingCompanionScroll();
+            if(!companionSynthetic&&ExternalPointerTarget.isMouse(e)&&wheelPager!=null
+                    &&wheelPager.handleScroll(w,w.packageName,e))return true;
         }
         return sendLocalMotion(w,e);
+    }
+    private void restoreFocusAfterWheelPaging(int touchedDisplay){
+        if(touchedDisplay<=0||ending||paused||stopped||activeDialog!=null)return;
+        AppWindow focused=inputTarget();
+        int activeDisplay=focused!=null&&focused.ready&&!stageSurfaceBlocksInput(focused)&&!railNeedsResume(focused)?focused.display:-1;
+        if(touchedDisplay!=activeDisplay)focusCurrent();
+    }
+    private boolean updateWheelPaging(String packageName,boolean enabled){
+        if(wheelPagingPreferences==null||packageName==null||packageName.isEmpty())return false;
+        if(!enabled&&wheelPager!=null)wheelPager.cancel();
+        if(!wheelPagingPreferences.set(packageName,enabled)){
+            notice(wheelPagingPreferences.isProtectedData()
+                    ?"原有配置无法读取，本次更改仅在当前会话生效"
+                    :"配置保存失败，本次更改仅在当前会话生效");
+        }
+        return wheelPagingPreferences.enabled(packageName);
     }
     private static boolean needsMouseSourceNormalization(MotionEvent event){
         int source=event.getSource();
@@ -17715,6 +17790,15 @@ public final class StageActivity extends Activity {
                 if(!blackout)syncPlayerBrightness();
             }
             @Override public void onDefaultDisplayChanged(){if(ribbonBacking.onDefaultDisplayChanged())syncRibbonBacking();}
+            @Override public boolean wheelPagingEnabled(String packageName){
+                return wheelPagingPreferences!=null&&wheelPagingPreferences.enabled(packageName);
+            }
+            @Override public void setWheelPagingEnabled(String packageName,boolean enabled){
+                updateWheelPaging(packageName,enabled);
+            }
+            @Override public void cancelWheelPaging(){
+                if(wheelPager!=null)wheelPager.cancel();
+            }
             @Override public void notice(String message){StageActivity.this.notice(message);}
         });
     }
