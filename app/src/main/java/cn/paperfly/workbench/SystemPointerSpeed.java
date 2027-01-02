@@ -13,7 +13,7 @@ final class SystemPointerSpeed {
         boolean write(int value) throws Exception;
     }
 
-    record State(Integer value, String error) {}
+    record State(Integer value, boolean editable, String error) {}
 
     private final Executor worker, ui;
     private final IntSupplier read;
@@ -55,12 +55,12 @@ final class SystemPointerSpeed {
         try {
             actual = clamp(read.getAsInt());
         } catch (RuntimeException denied) {
-            return new State(null, "无法读取系统指针速度，请在系统设置中调节");
+            return new State(null, false, "无法读取系统指针速度，请在系统设置中调节");
         }
-        if (writer == null) return new State(actual, "服务未连接或版本过旧，请重新激活后再调节");
+        if (writer == null) return new State(actual, false, "服务未连接或版本过旧，请重新激活后再调节");
         if (!success || (requested != null && actual != clamp(requested))) {
-            return new State(actual, "未能更改系统指针速度，请检查服务连接或在系统设置中调节");
+            return new State(actual, true, "未能更改系统指针速度，请检查服务连接或在系统设置中调节");
         }
-        return new State(actual, null);
+        return new State(actual, true, null);
     }
 }

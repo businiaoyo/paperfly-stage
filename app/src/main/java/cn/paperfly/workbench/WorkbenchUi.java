@@ -261,8 +261,14 @@ final class WorkbenchUi {
             onSelect.accept(defaultValue);
         });
         return (progress, enabled) -> {
-            bar.setEnabled(enabled);
-            reset.setEnabled(enabled);
+            if (bar.isEnabled() != enabled) {
+                bar.setEnabled(enabled);
+                reset.setEnabled(enabled);
+                HostPointerIcons.setHand(reset, enabled);
+                HostPointerIcons.setHand(bar, enabled);
+                reset.setAlpha(enabled ? 1f : 0.5f);
+                bar.setAlpha(enabled ? 1f : 0.5f);
+            }
             if (progress == null) value.setText("—");
             else {
                 bar.setProgress(progress);

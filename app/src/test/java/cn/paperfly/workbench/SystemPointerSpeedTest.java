@@ -20,6 +20,7 @@ public class SystemPointerSpeedTest {
             var speed = new SystemPointerSpeed(Runnable::run, Runnable::run, () -> -3, writer);
             speed.request(4, state -> {
                 assertEquals(Integer.valueOf(-3), state.value());
+                assertEquals(writer != null, state.editable());
                 assertNotNull(state.error());
             });
         }
@@ -27,9 +28,30 @@ public class SystemPointerSpeedTest {
 
     @Test public void cannotReadDoesNotShowFakeDefault() {
         new SystemPointerSpeed(Runnable::run, Runnable::run,
-                () -> { throw new SecurityException(); }, null).request(null, state -> {
+                () -> { throw new SecurityException(); }, v -> true).request(null, state -> {
             assertNull(state.value());
+            assertFalse(state.editable());
             assertNotNull(state.error());
+        });
+    }
+
+    @Test public void timeoutRollsBackAndAllowsRetryOnSameRow() {
+        var actual = new AtomicInteger(-2);
+        var attempts = new AtomicInteger();
+        var speed = new SystemPointerSpeed(Runnable::run, Runnable::run, actual::get, value -> {
+            if (attempts.getAndIncrement() == 0) throw new java.util.concurrent.TimeoutException();
+            actual.set(value);
+            return true;
+        });
+        speed.request(5, state -> {
+            assertEquals(Integer.valueOf(-2), state.value());
+            assertTrue(state.editable());
+            assertNotNull(state.error());
+        });
+        speed.request(5, state -> {
+            assertEquals(Integer.valueOf(5), state.value());
+            assertTrue(state.editable());
+            assertNull(state.error());
         });
     }
 

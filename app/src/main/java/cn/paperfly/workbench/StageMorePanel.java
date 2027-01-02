@@ -158,10 +158,10 @@ final class StageMorePanel {
 
         Runnable openSearch = () -> {
             if (activeSearch[0] != null && activeSearch[0].isShowing()) return;
-            activeSearch[0] = showSearchDialog(activity, sections, () -> {
+            activeSearch[0] = showSearchDialog(activity, sections, () -> dialog.replaceWith(() -> {
                 recordLeave.run();
                 actions.externalDisplay();
-            }, tab -> {
+            }), tab -> {
                 pendingInitialScrollY[0] = 0;
                 activeTab[0] = tab;
                 for (Runnable r : navRefreshers) r.run();

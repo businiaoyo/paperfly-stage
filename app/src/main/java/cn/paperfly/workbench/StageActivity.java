@@ -8201,19 +8201,22 @@ public final class StageActivity extends Activity {
         applyFrame();
         startAnimation();
     }
-    private boolean inputGuideShown,inputStatusRunning,inputStatusVerified;
+    private boolean inputGuideShown,inputStatusVerified;
+    private IWorkbenchService inputStatusPending;
     // Only a successful status reply without the capability identifies a legacy helper.
     private Boolean liveSurfaceRefresh;
     private boolean refreshProbeRunning;
     private void checkInputStatus(){
         IWorkbenchService remote=service;
-        if(remote==null||ending||inputGuideShown||inputStatusRunning||inputStatusVerified)return;
-        inputStatusRunning=true;
+        // A replacement helper must report its capabilities even after the one-time guide.
+        if(remote==null||ending||inputStatusVerified||inputStatusPending==remote)return;
+        inputStatusPending=remote;
         try{worker.execute(()->{
             try{
                 Bundle status=remote.liveInputStatus(session);
                 main.post(()->{
-                    inputStatusRunning=false;
+                    if(inputStatusPending!=remote)return;
+                    inputStatusPending=null;
                     if(ending||service==null||service.asBinder()!=remote.asBinder())return;
                     if(status!=null)liveSurfaceRefresh=status.getBoolean(WorkbenchService.LIVE_SURFACE_REFRESH);
                     if(status!=null){
@@ -8223,8 +8226,8 @@ public final class StageActivity extends Activity {
                     if(status!=null&&status.getBoolean(LiveInputCompatibility.SECURE_INPUT_NOT_NEEDED))inputStatusVerified=true;
                     if(status!=null&&status.getBoolean(LiveInputCompatibility.SECURE_INPUT_BLOCKED))showSecureInputGuide();
                 });
-            }catch(Exception error){android.util.Log.w("WorkbenchScene","Input status check failed",error);main.post(()->inputStatusRunning=false);}
-        });}catch(RuntimeException error){inputStatusRunning=false;android.util.Log.w("WorkbenchScene","Input status scheduling failed",error);}
+            }catch(Exception error){android.util.Log.w("WorkbenchScene","Input status check failed",error);main.post(()->{if(inputStatusPending==remote)inputStatusPending=null;});}
+        });}catch(RuntimeException error){inputStatusPending=null;android.util.Log.w("WorkbenchScene","Input status scheduling failed",error);}
     }
     private void showSecureInputGuide(){
         if(ending||inputGuideShown)return;

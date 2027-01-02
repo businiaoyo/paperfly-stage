@@ -32,7 +32,7 @@ final class ExternalDisplayPanel {
                     value -> speed.request(value, this::render), true);
 
             void render(SystemPointerSpeed.State state) {
-                slider.show(state.value(), state.error() == null);
+                slider.show(state.value(), state.editable());
                 hint.setText(state.error() == null
                         ? "鼠标由系统直接送到外屏，调节会同步更改系统指针速度" : state.error());
             }
