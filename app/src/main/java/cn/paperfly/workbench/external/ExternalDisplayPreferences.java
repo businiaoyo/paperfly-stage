@@ -5,6 +5,7 @@ import android.content.SharedPreferences;
 import cn.paperfly.workbench.data.ExternalAppDpiPreferences;
 import cn.paperfly.workbench.data.ExternalKeyboardPreferences;
 import cn.paperfly.workbench.data.TouchScrollPreferences;
+import cn.paperfly.workbench.data.MouseRoutePreferences;
 import cn.paperfly.workbench.data.MouseSpeedPreferences;
 import cn.paperfly.workbench.data.OutputPreferences;
 import cn.paperfly.workbench.data.TrackpadDoubleTapDragPreferences;
@@ -38,9 +39,15 @@ public final class ExternalDisplayPreferences {
     private final OutputPreferences outputs;
     private ExternalKeyboardPreferences keyboard;
     private MouseSpeedPreferences mouseSpeed;
+    private MouseRoutePreferences mouseRoute;
     private TrackpadDoubleTapDragPreferences doubleTapDrag;
     private ExternalAppDpiPreferences appDpi;
     private final Map<String, ExternalDisplayPolicy.AppScalePreset> sessionScaleOverrides = new HashMap<>();
+
+    public MouseRoutePreferences mouseRoute() {
+        if (mouseRoute == null) mouseRoute = new MouseRoutePreferences(prefs);
+        return mouseRoute;
+    }
 
     public MouseSpeedPreferences mouseSpeed() {
         if (mouseSpeed == null) mouseSpeed = new MouseSpeedPreferences(prefs);

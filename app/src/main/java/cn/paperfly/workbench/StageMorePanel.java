@@ -488,7 +488,7 @@ final class StageMorePanel {
             this.title = title;
             this.opensExternal = opensExternal;
             this.summary = opensExternal ? "鼠标速度 · 触控板 · 分辨率与刷新率" : summary;
-            this.keywords = opensExternal ? keywords + " 指针速度 鼠标灵敏度 系统直连" : keywords;
+            this.keywords = opensExternal ? keywords + " 指针速度 鼠标灵敏度 鼠标控制方式 系统直连 工作台转发" : keywords;
         }
     }
 

@@ -32,7 +32,8 @@ public final class StageSettingsSpecTest {
         assertEquals(4, sections.size());
         var external = new StageMorePanel.SearchEntry(StageMorePanel.Tab.DISPLAY,
                 find(sections, StageMenuPresentation.Command.EXTERNAL_DISPLAY));
-        for (String query : List.of("鼠标速度", "指针速度", "灵敏度", "鼠标灵敏度")) {
+        for (String query : List.of("鼠标速度", "指针速度", "灵敏度", "鼠标灵敏度",
+                "鼠标控制方式", "系统直连", "工作台转发")) {
             assertTrue(query, external.matches(query));
         }
         assertTrue(external.opensExternal);

@@ -231,7 +231,8 @@ final class StageExternalPresenter {
         // A translucent system dialog can pause a still-visible stage. Keep its
         // mouse on the monitor until the host actually stops or the output goes away.
         if (!resumed && !outputStopped && isActive() && connected()) return;
-        int target = resumed && isActive() && connected() ? connectedDisplay.displayId : 0;
+        int target = prefs.mouseRoute().target(
+                resumed && isActive() && connected() ? connectedDisplay.displayId : 0);
         int ticket = ++mouseGeneration;
         android.os.IBinder session = host.stageSession();
         worker.execute(() -> {
@@ -848,6 +849,14 @@ final class StageExternalPresenter {
                     }
 
                     @Override public boolean nativeMouse() { return nativeMouse; }
+                    @Override public void onMouseRoute(boolean direct) {
+                        if (!prefs.mouseRoute().select(direct)) {
+                            host.notice("鼠标控制方式仅在本次使用时生效，未能保存");
+                        }
+                        cancelInput();
+                        nativeMouse = false;
+                        syncMouseOutput();
+                    }
                     @Override public SystemPointerSpeed pointerSpeed() { return systemPointerSpeed(); }
                     @Override public void onMouseSpeed(int percent) {
                         if (!prefs.mouseSpeed().select(percent)) {
