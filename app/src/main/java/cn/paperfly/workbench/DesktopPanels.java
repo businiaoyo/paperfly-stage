@@ -69,7 +69,7 @@ final class DesktopPanels {
                 "自动隐藏任务栏", "窗口可铺满底部，鼠标贴底或底边上滑浮出",
                 current.enabled(Option.AUTO_HIDE_TASKBAR), null);
         android.widget.Switch add = panel.switchRow(appearance, WorkbenchIcon.Kind.PLUS,
-                "显示桌面加号", "隐藏后仍可从开始菜单添加", !current.enabled(Option.HIDE_DESKTOP_ADD), null);
+                "显示桌面加号", "隐藏后仍可在桌面设置中添加快捷方式", !current.enabled(Option.HIDE_DESKTOP_ADD), null);
         android.widget.Switch compact = panel.switchRow(appearance, WorkbenchIcon.Kind.PC_DESKTOP,
                 "紧凑标题栏", "降低高度并隐藏应用名称", current.enabled(Option.COMPACT_DESKTOP_TITLE), null);
         panel.settingsRow(appearance, WorkbenchIcon.Kind.IMAGE, "壁纸与亮度", "选择背景或减轻壁纸遮罩",

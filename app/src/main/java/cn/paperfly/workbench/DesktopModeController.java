@@ -73,7 +73,6 @@ final class DesktopModeController implements StageModeController {
         void changed(String id, boolean sizeChanged);
         void close(String id);
         void arrange();
-        void add();
         default void desktopMenu(Window window, View anchor) {}
         default void rememberRatio(Window window) {}
         default void startMenu() {}
@@ -197,7 +196,6 @@ final class DesktopModeController implements StageModeController {
         bar = new DesktopTaskbar(context, taskbarHeight, new DesktopTaskbar.Actions() {
             @Override public void onStart() { host.startMenu(); }
             @Override public void onWorkspaceMenu() { host.workspaceMenu(); }
-            @Override public void onAdd() { host.add(); }
             @Override public void onArrange() { host.arrange(); }
             @Override public void onSelectTask(String id) { host.taskbarSelect(id); }
             @Override public void onTaskMenu(String id, StageDock.Item shortcut, View anchor) {

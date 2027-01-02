@@ -13,6 +13,15 @@ import org.junit.Test;
 import static org.junit.Assert.assertEquals;
 
 public final class DesktopPanelsTest {
+    @Test public void hidingDesktopShortcutOnlyChangesDesktopVisibility() {
+        WindowPreferences original = WindowPreferences.DEFAULT.withTaskbarHeight(WindowPreferences.TaskbarHeight.COMPACT);
+        AtomicReference<WindowPreferences> current = new AtomicReference<>(original);
+        DesktopPanels.applyAppearance(current::get, original.iconSize, original.taskbarHeight,
+                true, original.enabled(Option.COMPACT_DESKTOP_TITLE), original.enabled(Option.AUTO_HIDE_TASKBAR),
+                original.desktopTray, current::set).run();
+        assertEquals(original.with(Option.HIDE_DESKTOP_ADD, true), current.get());
+    }
+
     @Test public void immediateDesktopChoicesMergeWithChangesMadeWhileThePanelWasOpen() {
         AtomicReference<WindowPreferences> current = new AtomicReference<>(WindowPreferences.DEFAULT
                 .with(Option.HIDE_DESKTOP_ADD, true));
