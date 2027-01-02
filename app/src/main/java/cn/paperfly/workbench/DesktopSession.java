@@ -272,6 +272,7 @@ final class DesktopSession {
         compactTitle = compact;
         float previousTitle = title;
         cancel();
+        boolean rotated = WindowCanvasPolicy.axesFlipped(sceneW, sceneH, width, height);
         float previousWorkH = workH;
         this.externalFullscreen = externalFullscreen;
         sceneW = width;
@@ -283,6 +284,12 @@ final class DesktopSession {
         areaH = Math.max(2, workH - margin * 2);
         title = Math.min(Math.round((compact ? 28 : TITLE_DP) * dp), areaH * .4f);
         for (Window window : stack) {
+            // A small overflow in portrait can project the whole close button offscreen
+            // in landscape. Re-anchor the normal bounds, including later unsnap/restore.
+            if (rotated) {
+                window.x = limit(window.x, 0, 1 - window.w);
+                window.y = limit(window.y, 0, 1 - window.h);
+            }
             if (window.pendingAreaFit) {
                 window.pendingAreaFit = false;
                 fitSavedFreeWindow(window);
