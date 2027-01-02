@@ -80,7 +80,7 @@ public class DesktopStartMenuTest {
     }
 
     @Test public void startButtonIsCenteredIndependentlyOfRunningTasks() {
-        assertEquals(284, DesktopTaskbarLayout.startLeft(800, 48, 92));
-        assertEquals(75, DesktopTaskbarLayout.startLeft(320, 31, 69));
+        assertEquals(376, DesktopTaskbarLayout.startLeft(800, 48));
+        assertEquals(144, DesktopTaskbarLayout.startLeft(320, 31));
     }
 }

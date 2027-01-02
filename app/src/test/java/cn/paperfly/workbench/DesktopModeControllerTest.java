@@ -47,7 +47,6 @@ public final class DesktopModeControllerTest {
         @Override public void select(String id) { fail(); }
         @Override public void close(String id) { fail(); }
         @Override public void arrange() { fail(); }
-        @Override public void add() { fail(); }
         @Override public void startMenu() { fail("Unexpected workbench menu"); }
         @Override public void openSystemPanel(PanelRequest request) { fail(); }
     }

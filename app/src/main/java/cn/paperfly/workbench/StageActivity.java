@@ -1181,7 +1181,6 @@ public final class StageActivity extends Activity {
                 if(desktopMode()&&w!=null&&!ending&&!paused&&!switchingDefinition)remove(w);
             }
             public void arrange(){showDesktopSettings();}
-            public void add(){pickApp();}
             public void startMenu(){showDesktopStart();}
             public void workspaceMenu(){
                 if(desktopMode()&&!ending&&!paused&&!switchingDefinition)windowMenu();
