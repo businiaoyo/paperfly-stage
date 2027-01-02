@@ -26,7 +26,7 @@ final class StageTouchScroll implements TouchScrollGesture.Sink {
     private final Rect bounds = new Rect();
     private final MotionEvent.PointerProperties[] props = {new MotionEvent.PointerProperties()};
     private final MotionEvent.PointerCoords[] coords = {new MotionEvent.PointerCoords()};
-    private boolean acquiring, slopPending, suppressPadMomentum;
+    private boolean acquiring, dispatchingSynthetic, slopPending, suppressPadMomentum;
     private Target target;
     private long generation, downTime, lastEventTime, lastMoveAt, idleTimeoutMs;
 
@@ -50,12 +50,18 @@ final class StageTouchScroll implements TouchScrollGesture.Sink {
             return;
         }
         // A horizontal gesture, a host control or an app using wheel input stays on that path.
+        dispatchingSynthetic = true;
         acquiring = stroke.beginWheel(h, v);
         try {
             presentation.dispatchSyntheticScroll(x, y, h, v);
         } finally {
             acquiring = false;
+            dispatchingSynthetic = false;
         }
+    }
+
+    boolean isDispatchingSynthetic() {
+        return dispatchingSynthetic;
     }
 
     boolean acquire(Target app, String pkg, int dpi, MotionEvent event) {

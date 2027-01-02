@@ -25,6 +25,14 @@ final class DesktopTaskbarLayout {
         return Math.min(tasks, available / slot) * slot;
     }
 
+    static int startLeft(int width, int startWidth) {
+        return (width - startWidth) / 2;
+    }
+
+    static int centerLeft(int width, int startWidth, int leftEnd, int rightLimit, int centerWidth) {
+        return Math.max(leftEnd, Math.min(startLeft(width, startWidth), rightLimit - centerWidth));
+    }
+
     // Leave one task reachable; additional running and pinned icons scroll.
     static int trayBudget(int width, int margins, int controls, int firstTask) {
         return Math.max(0, width - margins - controls - firstTask);
@@ -49,7 +57,8 @@ final class DesktopTaskbarLayout {
     }
 
     // Keep the task buttons reachable before granting space to power and temperature.
-    static int leftBudget(int width, int tray, int margins, int buttons, int taskSlot, int tasks) {
+    static int leftBudget(int width, int wideThreshold, int tray, int margins, int buttons, int taskSlot, int tasks) {
+        if (width < wideThreshold) return 0;
         int remaining = width - tray - margins - buttons - Math.min(3, tasks) * taskSlot;
         return Math.max(0, Math.min(width / 4, remaining));
     }

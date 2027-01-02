@@ -11,6 +11,71 @@ import static org.junit.Assert.*;
 public class MousePointerTest {
     private final MousePointer pointer = new MousePointer();
 
+    @Test public void relativeXDoesNotStrandCoordinateOnlyYAboveTheTaskbar() {
+        for (int action : new int[]{MotionEvent.ACTION_HOVER_MOVE, MotionEvent.ACTION_MOVE}) {
+            pointer.reset();
+            pointer.configure(1920, 1080, 50);
+            pointer.start(7, 960, 540);
+            pointer.sample(7, 500, 400, 4, 0, 1001, 801, MotionEvent.ACTION_HOVER_ENTER);
+            pointer.sample(7, 508, 480, 8, 0, 1001, 801, action);
+            assertEquals(963, pointer.x, 0);
+            assertEquals(560, pointer.y, .001f);
+            pointer.sample(7, 508, 800, 0, 0, 1001, 801, action);
+            assertEquals(1079, pointer.y, 0);
+            pointer.sample(7, 508, 400, 0, 0, 1001, 801, action);
+            assertEquals(540, pointer.y, .001f);
+            pointer.sample(7, 508, 0, 0, 0, 1001, 801, action);
+            assertEquals(0, pointer.y, 0);
+        }
+    }
+
+    @Test public void mixedAxesReanchorAndSwitchToRealRelativeTravelIndependently() {
+        pointer.configure(1920, 1080, 50);
+        pointer.start(7, 960, 540);
+        pointer.sample(7, 500, 400, 0, 8, 1001, 801, MotionEvent.ACTION_HOVER_MOVE);
+        pointer.sample(7, 1000, 404, 0, 4, 1001, 801, MotionEvent.ACTION_HOVER_MOVE);
+        assertEquals(1919, pointer.x, 0);
+        assertEquals(543, pointer.y, 0);
+        pointer.hoverExit();
+        pointer.sample(7, 1, 799, 0, 0, 1001, 801, MotionEvent.ACTION_HOVER_ENTER);
+        pointer.sample(7, 0, 800, 0, 1, 1001, 801, MotionEvent.ACTION_HOVER_MOVE);
+        assertEquals(1918.75f, pointer.x, 0);
+        assertEquals(543.25f, pointer.y, 0);
+        pointer.sample(7, 0, 800, -40, 20, 1001, 801, MotionEvent.ACTION_HOVER_MOVE);
+        assertEquals(1908.75f, pointer.x, 0);
+        assertEquals(548.25f, pointer.y, 0);
+    }
+
+    @Test public void externalCursorChangeOnRelativeXPreservesYReturnCurve() {
+        pointer.configure(1920, 1080, 50);
+        pointer.start(7, 960, 540);
+        pointer.sample(7, 500, 400, 4, 0, 1001, 801, MotionEvent.ACTION_HOVER_ENTER);
+        pointer.sample(7, 508, 700, 8, 0, 1001, 801, MotionEvent.ACTION_HOVER_MOVE);
+        assertTrue(pointer.y > 615); // Already in the coordinate edge compensation band.
+        pointer.start(7, 1000, pointer.y);
+        pointer.sample(7, 508, 400, 0, 0, 1001, 801, MotionEvent.ACTION_HOVER_MOVE);
+        assertEquals(1000, pointer.x, 0);
+        assertEquals(540, pointer.y, .001f);
+    }
+
+    @Test public void changingDevicesClearsBothAxesAndPreservesSyntheticMapping() {
+        pointer.configure(1921, 1081, 50);
+        pointer.start(7, 960, 540);
+        pointer.sample(7, 500, 400, 4, 0, 1001, 801, MotionEvent.ACTION_HOVER_MOVE);
+        pointer.start(8, pointer.x, pointer.y);
+        pointer.sample(8, 500, 400, 0, 4, 1001, 801, MotionEvent.ACTION_HOVER_ENTER);
+        pointer.sample(8, 1000, 420, 0, 20, 1001, 801, MotionEvent.ACTION_HOVER_MOVE);
+        assertEquals(1920, pointer.x, 0);
+        assertEquals(546, pointer.y, 0);
+        pointer.start(0, pointer.x, pointer.y);
+        pointer.sample(0, 250, 400, 0, 0, 1001, 801, MotionEvent.ACTION_HOVER_MOVE);
+        assertEquals(480, pointer.x, 0);
+        assertEquals(540, pointer.y, 0);
+        pointer.sample(0, 260, 420, 8, 0, 1001, 801, MotionEvent.ACTION_HOVER_MOVE);
+        assertEquals(482, pointer.x, 0);
+        assertEquals(540, pointer.y, 0);
+    }
+
     @Test public void singleMouseAcceptsKnownAuxiliaryBitsOnly() {
         int mouse = InputDevice.SOURCE_MOUSE;
         int tool = MotionEvent.TOOL_TYPE_MOUSE;

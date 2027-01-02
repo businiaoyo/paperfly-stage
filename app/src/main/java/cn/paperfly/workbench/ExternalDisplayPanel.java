@@ -24,6 +24,28 @@ import java.util.List;
  * and full breadcrumb back navigation.
  */
 final class ExternalDisplayPanel {
+    private static void systemMouseSlider(Context c, LinearLayout mouse, Actions actions) {
+        SystemPointerSpeed speed = actions.pointerSpeed();
+        TextView hint = WorkbenchUi.text(c, "正在读取系统指针速度…", 12, WorkbenchUi.MUTED_READABLE);
+        class Row {
+            final WorkbenchUi.SliderState slider = WorkbenchUi.slider(c, mouse, "鼠标速度（系统直连）",
+                    0, SystemPointerSpeed.MIN, SystemPointerSpeed.MAX, SystemPointerSpeed.DEFAULT, "",
+                    value -> speed.request(value, this::render), true);
+
+            void render(SystemPointerSpeed.State state) {
+                slider.show(state.value(), state.editable());
+                hint.setText(state.error() == null
+                        ? (actions.nativeMouse() ? "已检测到外屏直连。" : "优先直连，不支持时自动转发。")
+                                + "调节会更改系统全局指针速度"
+                        : state.error());
+            }
+        }
+        Row row = new Row();
+        row.slider.show(null, false);
+        mouse.addView(hint);
+        speed.request(null, row::render);
+    }
+
     interface Actions {
         void onOutputMode();
         void onRecoverPicture();
@@ -37,6 +59,8 @@ final class ExternalDisplayPanel {
         void onSelectActiveAppScale(ExternalDisplayPolicy.AppScalePreset preset);
         void onSelectAspectMode(ExternalDisplayPolicy.AspectMode aspectMode);
         boolean nativeMouse();
+        void onMouseRoute(boolean direct);
+        SystemPointerSpeed pointerSpeed();
         void onMouseSpeed(int percent);
         void onSelectSensitivity(float sensitivity);
         void onTogglePrivacyCurtain();
@@ -45,6 +69,8 @@ final class ExternalDisplayPanel {
         void onToggleDoubleTapDrag(boolean enabled);
         boolean activeAppTouchScroll();
         void onToggleAppTouchScroll(boolean enabled);
+        default boolean activeAppWheelPaging() { return false; }
+        default void onToggleAppWheelPaging(boolean enabled) {}
         void onTogglePromptOnConnect(boolean enabled);
     }
 
@@ -114,7 +140,7 @@ final class ExternalDisplayPanel {
             plusView = stepButton(c, "+", "调大全局 DPI");
             slider = new SeekBar(c);
             slider.setMax(ExternalDisplayPolicy.customDpiSliderMax());
-            slider.setProgressTintList(ColorStateList.valueOf(WorkbenchUi.ACCENT));
+            slider.setProgressTintList(ColorStateList.valueOf(WorkbenchUi.INK));
             slider.setThumbTintList(ColorStateList.valueOf(0xffffffff));
             slider.setProgressBackgroundTintList(ColorStateList.valueOf(0x30ffffff));
             slider.setContentDescription("全局 DPI 滑块");
@@ -272,7 +298,7 @@ final class ExternalDisplayPanel {
             ExternalDisplayPolicy.AppScalePreset activeAppScale,
             boolean privacyCurtainActive,
             Actions actions,
-            Runnable onBack) {
+            StageMenuNavigator.Parent onBack) {
         return create(activity, anchor, connectedDisplay, activeMode, prefs, activeAppName, activeAppScale, 0,
                 privacyCurtainActive, actions, onBack);
     }
@@ -287,16 +313,12 @@ final class ExternalDisplayPanel {
             int activeAppCustomDpi,
             boolean privacyCurtainActive,
             Actions actions,
-            Runnable onBack) {
+            StageMenuNavigator.Parent onBack) {
         boolean connected = connectedDisplay != null;
         boolean extended = connected && activeMode == ExternalDisplayPolicy.Mode.EXTENDED;
-        String subtitle = connected
-                ? (connectedDisplay.name.isEmpty() ? "已连接外屏" : connectedDisplay.name)
-                + (extended ? "" : " · " + connectedDisplay.signalLabel())
-                : "通过 USB-C 视频线、HDMI 扩展坞或无线投屏接入显示器";
-        WorkbenchDialog dialog = new WorkbenchDialog(activity, "外接显示器", subtitle, 460).panelSurface();
+        WorkbenchDialog dialog = new WorkbenchDialog(activity, "外接显示器", null, 460).panelSurface();
         if (anchor != null) dialog.anchoredTo(anchor);
-        if (onBack != null) dialog.backAction("全部设置", onBack);
+        dialog.backTo(onBack);
         Context c = dialog.getContext();
 
         // Keep the action needed with a blank monitor within the first phone viewport.
@@ -322,17 +344,7 @@ final class ExternalDisplayPanel {
                     "将工作台移到外屏，用手机触控和输入",
                     null, true, true, true, true, () -> actions.onSelectMode(ExternalDisplayPolicy.Mode.EXTENDED));
         }
-        LinearLayout mouse = paddedColumn(c);
-        if (extended && actions.nativeMouse()) {
-            mouse.addView(WorkbenchUi.text(c, "鼠标由系统直接送到外屏，指针速度跟随系统设置", 13, WorkbenchUi.MUTED_READABLE));
-        } else {
-            WorkbenchUi.slider(c, mouse, "鼠标速度", prefs.mouseSpeed().percent(), MouseSpeed.MIN,
-                    MouseSpeed.MAX, MouseSpeed.DEFAULT, "%", actions::onMouseSpeed);
-            mouse.addView(WorkbenchUi.text(c, extended
-                    ? "调节外屏各模式下由本机转发的鼠标速度。若系统不支持外屏独占，鼠标仍可能进入手机键盘和系统栏"
-                    : "调节外屏各模式下由本机转发的鼠标速度。系统直连时跟随系统速度", 12, WorkbenchUi.MUTED));
-        }
-        controls.addView(mouse, new LinearLayout.LayoutParams(-1, -2));
+        mouseOptions(c, controls, prefs, extended, actions);
         dialog.groupDivider(controls);
         keyboardOptions(dialog, controls, prefs.keyboard().onPhone(), extended, actions);
         dialog.settingsRow(controls, WorkbenchIcon.Kind.SHORTCUT, "触控板手势",
@@ -597,6 +609,12 @@ final class ExternalDisplayPanel {
                     actions.activeAppTouchScroll(), true, true,
                     on -> on ? "触摸滑动" : "鼠标滚轮", null, actions::onToggleAppTouchScroll);
         }
+        if (activeAppName != null && !activeAppName.isEmpty()) {
+            dialog.switchRowLive(togglesGroup, WorkbenchIcon.Kind.SWITCH_MODE, "滚轮切集",
+                    activeAppName + " · 开启后鼠标滚轮每滚一格自动上/下翻页，适合短剧/短视频",
+                    actions.activeAppWheelPaging(), true, true,
+                    on -> on ? "滚轮翻页" : "默认滚轮", null, actions::onToggleAppWheelPaging);
+        }
         dialog.switchRowLive(togglesGroup, WorkbenchIcon.Kind.SWITCH_MODE, "自然双指滚动",
                 "内容跟随手指方向滚动，关闭后切换为传统滚轮方向",
                 prefs.naturalScroll(), true, true,
@@ -616,10 +634,56 @@ final class ExternalDisplayPanel {
                 null,
                 actions::onTogglePromptOnConnect);
 
-        if (onBack != null) {
-            dialog.action("返回全部设置", false, () -> dialog.runAfterDismiss(onBack));
-        }
         return dialog;
+    }
+
+    private static void mouseOptions(Context c, LinearLayout group, ExternalDisplayPreferences prefs,
+                                     boolean extended, Actions actions) {
+        LinearLayout box = paddedColumn(c);
+        group.addView(box, new LinearLayout.LayoutParams(-1, -2));
+        if (!extended) {
+            forwardedMouseSlider(c, box, prefs, actions, "扩展大屏后可选择鼠标控制方式。此速度仅用于工作台转发");
+            return;
+        }
+        box.addView(fieldTitle(c, "鼠标控制方式", false));
+        LinearLayout track = buildTrack(c);
+        boolean direct = prefs.mouseRoute().direct();
+        TextView system = buildSegOption(c, "系统直连", direct, true);
+        TextView forward = buildSegOption(c, "工作台转发", !direct, true);
+        track.addView(system, new LinearLayout.LayoutParams(0, WorkbenchUi.dp(c, 42), 1));
+        track.addView(forward, new LinearLayout.LayoutParams(0, WorkbenchUi.dp(c, 42), 1));
+        box.addView(track);
+        LinearLayout speed = WorkbenchUi.column(c);
+        box.addView(speed);
+        Runnable bind = () -> {
+            boolean preferDirect = prefs.mouseRoute().direct();
+            applySegState(c, system, preferDirect, true);
+            applySegState(c, forward, !preferDirect, true);
+            speed.removeAllViews();
+            if (preferDirect) {
+                systemMouseSlider(c, speed, actions);
+            } else {
+                forwardedMouseSlider(c, speed, prefs, actions, actions.nativeMouse()
+                        ? "系统仍将鼠标直送外屏，转发速度暂未生效"
+                        : "仅调整转发速度，不改系统设置。鼠标可能进入手机键盘或系统栏");
+            }
+        };
+        View.OnClickListener choose = v -> {
+            boolean next = v == system;
+            if (next == prefs.mouseRoute().direct()) return;
+            actions.onMouseRoute(next);
+            bind.run();
+        };
+        system.setOnClickListener(choose);
+        forward.setOnClickListener(choose);
+        bind.run();
+    }
+
+    private static void forwardedMouseSlider(Context c, LinearLayout box, ExternalDisplayPreferences prefs,
+                                             Actions actions, String hint) {
+        WorkbenchUi.slider(c, box, "鼠标速度", prefs.mouseSpeed().percent(), MouseSpeed.MIN,
+                MouseSpeed.MAX, MouseSpeed.DEFAULT, "%", actions::onMouseSpeed);
+        box.addView(WorkbenchUi.text(c, hint, 12, WorkbenchUi.MUTED_READABLE));
     }
 
     private static void keyboardOptions(WorkbenchDialog dialog, LinearLayout group, boolean onPhone,
@@ -697,7 +761,6 @@ final class ExternalDisplayPanel {
         tv.setSelected(selected);
         tv.setEnabled(enabled);
         tv.setAlpha(enabled ? 1f : 0.4f);
-        tv.setTextColor(selected ? WorkbenchUi.ON_ACCENT : WorkbenchUi.MUTED_READABLE);
-        tv.setBackground(selected ? WorkbenchUi.shape(c, WorkbenchUi.ACCENT, 8.5f) : WorkbenchUi.touch(c, 0, 8.5f));
+        WorkbenchUi.styleOption(tv, selected);
     }
 }

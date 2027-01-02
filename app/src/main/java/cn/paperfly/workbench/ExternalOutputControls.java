@@ -34,9 +34,9 @@ final class ExternalOutputControls extends LinearLayout {
         setOrientation(VERTICAL);
         setPadding(dp(4), 0, dp(4), 0);
         LinearLayout current = row(this, 0);
-        current.setBackground(WorkbenchUi.shape(c, WorkbenchUi.STATUS_ON_BG, 14));
-        label(current, ExternalOutputOptions.signalLabel(info), 17, WorkbenchUi.INK, true);
-        label(current, "当前输出", 12, WorkbenchUi.SUCCESS, false);
+        current.setBackground(WorkbenchUi.shape(c, WorkbenchTokens.ACTIVE_TILE, 14));
+        label(current, ExternalOutputOptions.signalLabel(info), 17, WorkbenchTokens.INK, true);
+        label(current, "当前输出", 12, WorkbenchTokens.SECONDARY, false);
         DisplayModeInfo ceiling = output.highRefreshBelowNative();
         if (ceiling != null) {
             text(this, "高刷新率仅在 " + ceiling.width + " × " + ceiling.height + " 及以下提供（"
@@ -109,7 +109,7 @@ final class ExternalOutputControls extends LinearLayout {
             row.setBackground(WorkbenchUi.touch(getContext(), WorkbenchUi.TILE, 12));
             label(row, mode.width + " × " + mode.height, 15, WorkbenchUi.INK, true);
             label(row, ExternalDisplayPolicy.rateLabel(mode.refreshRate), 13, WorkbenchUi.MUTED_READABLE, false);
-            TextView end = label(row, retry ? "重试" : "切换", 12, WorkbenchUi.SCOPE_INK, false);
+            TextView end = label(row, retry ? "重试" : "切换", 12, WorkbenchTokens.SECONDARY, false);
             end.setPadding(dp(14), 0, 0, 0);
             row.setContentDescription((retry ? "重新试切 " : "切换到 ") + mode.label());
             row.setOnClickListener(v -> actions.onSelectOutput(Preset.MANUAL, mode));

@@ -84,6 +84,9 @@ final class StageExternalPresenter {
         void syncRefreshRate();
         default void onLocalBlackoutChanged(boolean blackout) {}
         void onDefaultDisplayChanged();
+        default boolean wheelPagingEnabled(String packageName) { return false; }
+        default void setWheelPagingEnabled(String packageName, boolean enabled) {}
+        default void cancelWheelPaging() {}
         void notice(String message);
     }
 
@@ -115,7 +118,7 @@ final class StageExternalPresenter {
     private WorkbenchDialog settingsDialog;
     private boolean settingsPreferLocalPhone;
     private View settingsAnchor;
-    private Runnable settingsOnBack;
+    private StageMenuNavigator.Parent settingsOnBack;
     private String settingsAppPkg;
     private int settingsAppUserId;
 
@@ -155,6 +158,10 @@ final class StageExternalPresenter {
 
     boolean acquireTouchScroll(StageTouchScroll.Target app, String pkg, int dpi, MotionEvent event) {
         return touchScroll != null && touchScroll.acquire(app, pkg, dpi, event);
+    }
+
+    boolean isDispatchingCompanionScroll() {
+        return touchScroll != null && touchScroll.isDispatchingSynthetic();
     }
 
     void interruptTouchScroll(StageTouchScroll.Target app) {
@@ -208,6 +215,21 @@ final class StageExternalPresenter {
         });
     }
 
+    private IWorkbenchService pointerSpeedService;
+
+    void setPointerSpeedService(IWorkbenchService remote) {
+        pointerSpeedService = remote;
+    }
+
+    private SystemPointerSpeed systemPointerSpeed() {
+        IWorkbenchService remote = pointerSpeedService;
+        android.os.IBinder session = host.stageSession();
+        return new SystemPointerSpeed(worker, main::post,
+                () -> android.provider.Settings.System.getInt(activity.getContentResolver(), SystemPointerSpeed.KEY, 0),
+                remote == null || !remote.asBinder().isBinderAlive() ? null
+                        : speed -> remote.setSystemPointerSpeed(speed, session));
+    }
+
     private volatile int mouseGeneration;
     private boolean nativeMouse, outputStopped;
     private final int[] deckLocation = new int[2];
@@ -216,7 +238,8 @@ final class StageExternalPresenter {
         // A translucent system dialog can pause a still-visible stage. Keep its
         // mouse on the monitor until the host actually stops or the output goes away.
         if (!resumed && !outputStopped && isActive() && connected()) return;
-        int target = resumed && isActive() && connected() ? connectedDisplay.displayId : 0;
+        int target = prefs.mouseRoute().target(
+                resumed && isActive() && connected() ? connectedDisplay.displayId : 0);
         int ticket = ++mouseGeneration;
         android.os.IBinder session = host.stageSession();
         worker.execute(() -> {
@@ -679,6 +702,7 @@ final class StageExternalPresenter {
         if (privacyCurtainEnabled == enabled && presentation.isPrivacyCurtainEnabled() == enabled) return;
         cancelInput();
         if (enabled && touchScroll != null) touchScroll.interrupt();
+        if (enabled) host.cancelWheelPaging();
         if (enabled) cancelScreenshot();
         privacyCurtainEnabled = enabled;
         presentation.setPrivacyCurtain(privacyCurtainEnabled);
@@ -694,7 +718,7 @@ final class StageExternalPresenter {
         if (settingsDialog == null || !settingsDialog.isShowing()) return;
         boolean preferLocal = settingsPreferLocalPhone;
         View savedAnchor = settingsAnchor;
-        Runnable savedOnBack = settingsOnBack;
+        StageMenuNavigator.Parent savedOnBack = settingsOnBack;
         settingsDialog.dismiss();
         main.post(() -> {
             if (host.isAlive()) showPanel(preferLocal, savedAnchor, savedOnBack);
@@ -735,7 +759,7 @@ final class StageExternalPresenter {
         showPanel(preferLocalPhone, null, null);
     }
 
-    void showPanel(boolean preferLocalPhone, View anchor, Runnable onBack) {
+    void showPanel(boolean preferLocalPhone, View anchor, StageMenuNavigator.Parent onBack) {
         if (monitor != null) monitor.refresh();
         if (reconnect != null) return;
         exitBlackoutIfNeeded(preferLocalPhone);
@@ -833,6 +857,15 @@ final class StageExternalPresenter {
                     }
 
                     @Override public boolean nativeMouse() { return nativeMouse; }
+                    @Override public void onMouseRoute(boolean direct) {
+                        if (!prefs.mouseRoute().select(direct)) {
+                            host.notice("鼠标控制方式仅在本次使用时生效，未能保存");
+                        }
+                        cancelInput();
+                        nativeMouse = false;
+                        syncMouseOutput();
+                    }
+                    @Override public SystemPointerSpeed pointerSpeed() { return systemPointerSpeed(); }
                     @Override public void onMouseSpeed(int percent) {
                         if (!prefs.mouseSpeed().select(percent)) {
                             host.notice("鼠标速度仅在本次使用时生效，未能保存");
@@ -864,6 +897,14 @@ final class StageExternalPresenter {
                         if (!prefs.setTouchScroll(targetPkg, enabled)) {
                             host.notice("原有配置无法读取，本次更改仅在当前会话生效");
                         }
+                    }
+
+                    @Override public boolean activeAppWheelPaging() {
+                        return host.wheelPagingEnabled(targetPkg);
+                    }
+
+                    @Override public void onToggleAppWheelPaging(boolean enabled) {
+                        host.setWheelPagingEnabled(targetPkg, enabled);
                     }
 
                     @Override public void onToggleNaturalScroll(boolean enabled) {
@@ -1422,6 +1463,7 @@ final class StageExternalPresenter {
             touchScroll.end();
             touchScroll = null;
         }
+        host.cancelWheelPaging();
         if (output != null) output.close();
         output = null;
         if (persistMirror) {
@@ -1513,6 +1555,7 @@ final class StageExternalPresenter {
             }
             @Override public void onScroll(float x, float y, float hScroll, float vScroll) {
                 if (presentation != null && touchScroll != null && !privacyCurtainEnabled && host.isForeground()) {
+                    host.cancelWheelPaging();
                     touchScroll.dispatch(presentation, x, y, hScroll, vScroll);
                 }
             }

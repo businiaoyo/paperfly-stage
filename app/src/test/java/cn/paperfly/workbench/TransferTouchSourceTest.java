@@ -76,6 +76,19 @@ public final class TransferTouchSourceTest {
         assertEquals(List.of("down", "pointer down", "recycle pointer down", "move"), events);
     }
 
+    @Test public void disablingTransferShelfStopsLongPressProbeAndPairDrag() {
+        source.begin(DeepPressDragConfig.DEFAULT, false, true, false, false);
+        assertFalse(source.probeEnabled());
+        assertFalse(source.pairRequired());
+        source.begin(pair, false, true, false, false);
+        assertFalse(source.probeEnabled());
+        assertFalse(source.pairRequired());
+        // Re-enabling shelf immediately restores configured grab behavior.
+        source.begin(pair, true, true, false, false);
+        assertTrue(source.probeEnabled());
+        assertTrue(source.pairRequired());
+    }
+
     @Test public void lostSourceCannotReplayOntoAnotherWindow() {
         source.begin(pair, true, false);
         source.defer("app", 5, "second");
@@ -87,5 +100,36 @@ public final class TransferTouchSourceTest {
         assertFalse(source.replay(5, events::add));
         source.reset();
         assertEquals(List.of("recycle second"), events);
+    }
+
+    @Test public void relayTicketInvalidatedOnShelfDisableCannotResurrectAfterReEnable() {
+        boolean[] enabled = {true};
+        TransferRelayHub.Listener listener = new TransferRelayHub.Listener() {
+            @Override public TransferImport cache() { return null; }
+            @Override public boolean acceptsRelayedShare() { return enabled[0]; }
+            @Override public void onRelayedPayload(cn.paperfly.workbench.model.TransferPayload payload, android.graphics.Bitmap preview) {}
+        };
+        TransferRelayHub.attach(listener);
+        try {
+            long inflightTicket = TransferRelayHub.begin();
+            assertTrue(TransferRelayHub.acceptsShare(inflightTicket));
+
+            // Disabling the transfer shelf invalidates the in-flight ticket.
+            enabled[0] = false;
+            TransferRelayHub.invalidate(listener);
+            assertFalse(TransferRelayHub.current(inflightTicket));
+            assertFalse(TransferRelayHub.acceptsShare(inflightTicket));
+
+            // Re-enabling the shelf must NOT resurrect the pre-disable ticket.
+            enabled[0] = true;
+            assertFalse(TransferRelayHub.current(inflightTicket));
+            assertFalse(TransferRelayHub.acceptsShare(inflightTicket));
+
+            // A brand new share request after re-enabling is accepted normally.
+            long freshTicket = TransferRelayHub.begin();
+            assertTrue(TransferRelayHub.acceptsShare(freshTicket));
+        } finally {
+            TransferRelayHub.detach(listener);
+        }
     }
 }

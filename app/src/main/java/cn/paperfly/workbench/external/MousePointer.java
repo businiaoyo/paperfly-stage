@@ -7,7 +7,6 @@ import cn.paperfly.workbench.model.MouseSpeed;
 final class MousePointer {
     private static final int NONE = Integer.MIN_VALUE;
     private int device = NONE;
-    private boolean hasRelative;
     private boolean hoverExited;
     private long lastEnter = -1;
     private float lastX, lastY;
@@ -29,7 +28,7 @@ final class MousePointer {
 
     void reset() {
         device = NONE;
-        hasRelative = false;
+        horizontal.relative = vertical.relative = false;
         hoverExited = false;
         horizontal.limit = vertical.limit = 0;
         lastEnter = -1;
@@ -43,9 +42,9 @@ final class MousePointer {
 
     void start(int id, float cursorX, float cursorY) {
         if (device != id) reset();
-        else if (!hasRelative && (cursorX != x || cursorY != y)) {
-            horizontal.rebase(lastX, cursorX);
-            vertical.rebase(lastY, cursorY);
+        else {
+            if (!horizontal.relative && cursorX != x) horizontal.rebase(lastX, cursorX);
+            if (!vertical.relative && cursorY != y) vertical.rebase(lastY, cursorY);
         }
         x = cursorX;
         y = cursorY;
@@ -65,30 +64,26 @@ final class MousePointer {
         boolean moving = action == MotionEvent.ACTION_HOVER_MOVE || hoverEnter
                 || action == MotionEvent.ACTION_MOVE;
         if (!Float.isFinite(dx) || !Float.isFinite(dy)) dx = dy = 0;
-        if (moving && (dx != 0 || dy != 0)) hasRelative = true;
-        if (moving && hasRelative) {
-            // Android can interpolate drag coordinates while repeating the last relative
-            // axes. Count the coordinate difference once, except at a pinned phone edge.
-            // Never synthesize a coordinate jump across a hover exit or re-entry boundary.
-            if (device == id && !hoverExited && !hoverEnter
-                    && (action == MotionEvent.ACTION_MOVE || (dx == 0 && dy == 0))) {
-                dx = dragDelta(lastX, px, dx, width);
-                dy = dragDelta(lastY, py, dy, height);
-            }
-            x = clamp(x + dx * gain, edgeX);
-            y = clamp(y + dy * gain, edgeY);
-        } else if (id <= 0 && !hasRelative) {
-            // Coordinate-only accessibility/test input has no preceding mouse travel.
+        // A bridge may supply relative motion on only one axis. Keep the other
+        // axis on its own coordinate curve, even during diagonal hover and drag.
+        if (moving && (dx != 0 || dy != 0)) {
+            horizontal.relative |= dx != 0 || id <= 0;
+            vertical.relative |= dy != 0 || id <= 0;
+        }
+        if (id <= 0 && !horizontal.relative) {
+            // Accessibility/test input keeps its original all-or-nothing mapping.
             x = clamp(px / (width - 1) * edgeX, edgeX);
             y = clamp(py / (height - 1) * edgeY, edgeY);
-        } else if (!hasRelative) {
-            if (device != id || hoverExited || hoverEnter) {
-                horizontal.rebaseForLimit(px, x, width - 1);
-                vertical.rebaseForLimit(py, y, height - 1);
-            } else {
-                x = horizontal.sample(x, lastX, px, width - 1, edgeX, gain, moving);
-                y = vertical.sample(y, lastY, py, height - 1, edgeY, gain, moving);
+        } else {
+            boolean anchor = device != id || hoverExited || hoverEnter;
+            // Android can interpolate drag coordinates while repeating the last relative
+            // axes. Never count a coordinate jump across a hover exit or re-entry.
+            if (moving && !anchor && (action == MotionEvent.ACTION_MOVE || (dx == 0 && dy == 0))) {
+                if (horizontal.relative) dx = dragDelta(lastX, px, dx, width);
+                if (vertical.relative) dy = dragDelta(lastY, py, dy, height);
             }
+            x = horizontal.sample(x, lastX, px, dx, width - 1, edgeX, gain, moving, anchor);
+            y = vertical.sample(y, lastY, py, dy, height - 1, edgeY, gain, moving, anchor);
         }
         device = id;
         hoverExited = false;
@@ -101,10 +96,9 @@ final class MousePointer {
         return now - before;
     }
 
-    // Coordinate-only mice stop reporting at the phone boundary. Use the same
-    // position function in both directions, independent of event batching.
     private static final class CoordinateAxis {
         private static final float MIN_EDGE_COMPENSATION_FRACTION = .05f;
+        private boolean relative;
         private int limit;
         private float origin, cursor;
 
@@ -118,9 +112,11 @@ final class MousePointer {
             rebase(phone, display);
         }
 
-        float sample(float position, float before, float now, int max, float edge,
-                     float gain, boolean moving) {
-            if (limit != max) {
+        float sample(float position, float before, float now, float relativeDelta, int max,
+                     float edge, float gain, boolean moving, boolean anchor) {
+            if (relative) return moving ? clamp(position + relativeDelta * gain, edge) : position;
+            // Keep a reversible coordinate curve until this axis reports real travel.
+            if (anchor || limit != max) {
                 rebaseForLimit(now, position, max);
                 return position;
             }

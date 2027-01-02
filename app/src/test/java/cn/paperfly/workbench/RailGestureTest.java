@@ -267,4 +267,35 @@ public final class RailGestureTest {
         assertFalse(g.outwardVertical());
         assertFalse(g.towardMainVertical());
     }
+
+    @Test public void splitPointerCancelsTheOriginalSwipeOnlyOnceUntilNextHostDown() {
+        RailGesture g = new RailGesture(10);
+        g.hostDown();
+        g.begin(120, 580, 0);
+        g.move(95, 580, 52, true, false);
+        assertEquals(RailGesture.HORIZONTAL, g.axis);
+        assertTrue(g.splitPointers());
+        // Android can deliver a DOWN, MOVE or UP on either child after the split.
+        assertTrue(g.ignoresSideTouch());
+        assertFalse(g.splitPointers());
+        assertTrue(g.ignoresSideTouch());
+        g.hostDown();
+        assertFalse(g.ignoresSideTouch());
+        g.begin(50, 170, 310);
+        assertTrue(g.tap());
+    }
+
+    @Test public void splitPointerAlsoCancelsBeforeAxisLockAndDuringVerticalTravel() {
+        RailGesture g = new RailGesture(10);
+        g.hostDown();
+        assertTrue(g.splitPointers());
+        assertTrue(g.ignoresSideTouch());
+        g.hostDown();
+        g.begin(120, 710, 0);
+        g.move(120, 590, 105, true, false);
+        assertEquals(RailGesture.VERTICAL, g.axis);
+        assertTrue(g.splitPointers());
+        assertTrue(g.ignoresSideTouch());
+        assertEquals(-110, g.dragDy(), 0);
+    }
 }

@@ -91,7 +91,7 @@ final class ExternalPickerSurface {
                 margin, stage.getLayoutDirection() == View.LAYOUT_DIRECTION_RTL));
         lp.topMargin = AppPanelGeometry.dropdownTop(bounds.top, bounds.bottom, height, stage.getHeight(), gap, margin);
         sort = new FrameLayout(context);
-        sort.setTranslationZ(WorkbenchUi.dp(context, 110));
+        sort.setTranslationZ(HostModalSurface.popupTranslationZ(stage.getContext()));
         sort.setOnClickListener(v -> dismissSort());
         sort.setOnGenericMotionListener((v, event) -> true);
         sort.addView(menu, lp);

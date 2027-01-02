@@ -18,13 +18,12 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 
 public class StageMenuSimplificationTest {
-    @Test public void topCardsAreColorTogglesWithoutSwitchForwarding() throws Exception {
+    @Test public void stageMenuAvoidsPerformClickForwardingAndRetainsDismissFirstPath() throws Exception {
         String resource=StageMenu.class.getName().replace('.','/')+".class";
         try(java.io.InputStream input=StageMenu.class.getClassLoader().getResourceAsStream(resource)) {
             assertNotNull(resource,input);
             String bytecode=new String(input.readAllBytes(),java.nio.charset.StandardCharsets.ISO_8859_1);
-            assertFalse("Top cards must use color state, not android.widget.Switch",bytecode.contains("android/widget/Switch"));
-            assertFalse("Top cards must not forward clicks through performClick",bytecode.contains("performClick"));
+            assertFalse("Main menu switches must not forward clicks through performClick",bytecode.contains("performClick"));
             assertTrue("Card actions must retain the existing dismiss-first action path",bytecode.contains("runAfterDismiss"));
         }
     }
@@ -41,7 +40,8 @@ public class StageMenuSimplificationTest {
     }
 
     @Test public void menuAndWindowActionsNoLongerExposeDeletedCommands() {
-        assertNoMethods(StageMenu.Actions.class,"appFullscreen","minimize","rail","apps");
+        assertNoMethods(StageMenu.Actions.class,"appFullscreen","minimize","rail","apps","remove",
+                "editSlice","restoreSlice","toggleStageEnlarge","openOnPhysicalDisplay","newWindow","replaceTile","split");
         assertNoMethods(WindowChrome.Actions.class,"fullscreen","minimize");
         assertNoMethods(StageActivity.class,"enterAppFullscreen","leaveAppFullscreen","minimizeWindow","minimizeNow",
                 "toggleRail","revealRail","updateRailReveal","isWindowShown");

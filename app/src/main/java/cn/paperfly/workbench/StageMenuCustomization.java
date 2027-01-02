@@ -71,43 +71,48 @@ final class StageMenuCustomization {
             MenuSlotAction.DOCK_VISIBLE,
             MenuSlotAction.POWER_OVERLAY,
             MenuSlotAction.KEEP_SCREEN_ON,
-            MenuSlotAction.OPEN_ON_PHYSICAL,
-            MenuSlotAction.SPLIT_OR_LAYOUT,
-            MenuSlotAction.NEW_WINDOW,
-            MenuSlotAction.APP_COMBINATIONS,
-            MenuSlotAction.APPEARANCE,
-            MenuSlotAction.DOCK_SETTINGS,
-            MenuSlotAction.SHORTCUTS,
-            MenuSlotAction.EMPTY));
+            MenuSlotAction.APPEARANCE, MenuSlotAction.DOCK_SETTINGS, MenuSlotAction.SHORTCUTS));
 
     private static final List<MenuSlotAction> PARALLEL_HERO_ORDER = Collections.unmodifiableList(Arrays.asList(
-            MenuSlotAction.WORKSPACE_FULLSCREEN,
-            MenuSlotAction.PIN_PARALLEL_MENUS,
-            MenuSlotAction.DOCK_VISIBLE,
-            MenuSlotAction.POWER_OVERLAY,
-            MenuSlotAction.KEEP_SCREEN_ON,
-            MenuSlotAction.OPEN_ON_PHYSICAL,
-            MenuSlotAction.APP_COMBINATIONS,
-            MenuSlotAction.APPEARANCE,
-            MenuSlotAction.DOCK_SETTINGS,
-            MenuSlotAction.SHORTCUTS,
-            MenuSlotAction.EMPTY));
+            MenuSlotAction.WORKSPACE_FULLSCREEN, MenuSlotAction.DOCK_VISIBLE,
+            MenuSlotAction.POWER_OVERLAY, MenuSlotAction.KEEP_SCREEN_ON,
+            MenuSlotAction.APPEARANCE, MenuSlotAction.DOCK_SETTINGS, MenuSlotAction.SHORTCUTS));
 
+    // Legacy slots remain decodable. Project them onto the two global shortcuts only for display/editing.
+    static MenuSlots forMenu(MenuSlots source, boolean parallel) {
+        MenuSlots s = source == null ? MenuSlots.DEFAULT : source;
+        List<MenuSlotAction> choices = parallel ? PARALLEL_HERO_ORDER : STAGE_HERO_ORDER;
+        MenuSlotAction first = choices.get(0), dock = MenuSlotAction.DOCK_VISIBLE;
+        MenuSlotAction left = parallel ? s.parallelHeroLeft : s.stageHeroLeft;
+        MenuSlotAction right = parallel ? s.parallelHeroRight : s.stageHeroRight;
+        if (choices.contains(left) && choices.contains(right)) return s;
+        if (!choices.contains(left) && right == first) right = dock;
+        if (!choices.contains(left)) left = first;
+        if (!choices.contains(right)) right = left == dock ? first : dock;
+        return parallel ? new MenuSlots(s.stageHeroLeft, s.stageHeroRight, left, right, s.phoneSideAction)
+                : new MenuSlots(left, right, s.parallelHeroLeft, s.parallelHeroRight, s.phoneSideAction);
+    }
+
+    // Grouped contiguously by Category so section headers never repeat interleaved.
     private static final List<MenuSlotAction> PHONE_SIDE_ORDER = Collections.unmodifiableList(Arrays.asList(
+            // WINDOW
             MenuSlotAction.OPEN_ON_PHYSICAL,
             MenuSlotAction.BACK_APP,
-            MenuSlotAction.WORKSPACE_FULLSCREEN,
             MenuSlotAction.WORKSPACE_MODE,
+            MenuSlotAction.SPLIT_OR_LAYOUT,
+            MenuSlotAction.NEW_WINDOW,
+            // TOGGLE
+            MenuSlotAction.WORKSPACE_FULLSCREEN,
             MenuSlotAction.RAIL_ACTIVITY,
             MenuSlotAction.DOCK_VISIBLE,
             MenuSlotAction.POWER_OVERLAY,
             MenuSlotAction.KEEP_SCREEN_ON,
-            MenuSlotAction.SPLIT_OR_LAYOUT,
-            MenuSlotAction.NEW_WINDOW,
+            // PANEL
             MenuSlotAction.APP_COMBINATIONS,
             MenuSlotAction.APPEARANCE,
             MenuSlotAction.DOCK_SETTINGS,
             MenuSlotAction.SHORTCUTS,
+            // LAYOUT
             MenuSlotAction.EMPTY));
 
     private StageMenuCustomization() {}
@@ -129,7 +134,7 @@ final class StageMenuCustomization {
     }
 
     static MenuSlotAction currentFor(MenuSlots slots, SlotTarget target) {
-        MenuSlots s = slots == null ? MenuSlots.DEFAULT : slots;
+        MenuSlots s = target.isHero() ? forMenu(slots, target.isParallel()) : slots == null ? MenuSlots.DEFAULT : slots;
         switch (target) {
             case STAGE_HERO_LEFT: return s.stageHeroLeft;
             case STAGE_HERO_RIGHT: return s.stageHeroRight;
@@ -141,7 +146,7 @@ final class StageMenuCustomization {
     }
 
     static MenuSlots apply(MenuSlots slots, SlotTarget target, MenuSlotAction action) {
-        MenuSlots s = slots == null ? MenuSlots.DEFAULT : slots;
+        MenuSlots s = target.isHero() ? forMenu(slots, target.isParallel()) : slots == null ? MenuSlots.DEFAULT : slots;
         switch (target) {
             case STAGE_HERO_LEFT: return s.withStageHero(0, action);
             case STAGE_HERO_RIGHT: return s.withStageHero(1, action);
@@ -153,7 +158,7 @@ final class StageMenuCustomization {
     }
 
     static List<Candidate> candidatesFor(SlotTarget target, MenuSlots slots, int sdkInt) {
-        MenuSlots s = slots == null ? MenuSlots.DEFAULT : slots;
+        MenuSlots s = target.isHero() ? forMenu(slots, target.isParallel()) : slots == null ? MenuSlots.DEFAULT : slots;
         MenuSlotAction current = currentFor(s, target);
         MenuSlotAction sibling = null;
         String siblingLabel = null;
@@ -223,15 +228,15 @@ final class StageMenuCustomization {
             case RAIL_ACTIVITY: return "应用栏活跃";
             case WORKSPACE_FULLSCREEN: return parallelMode ? "沉浸全屏" : "工作台全屏";
             case PIN_PARALLEL_MENUS: return "三点常驻";
-            case DOCK_VISIBLE: return "Dock 显示";
+            case DOCK_VISIBLE: return "底栏 Dock";
             case POWER_OVERLAY: return "功耗浮标";
             case KEEP_SCREEN_ON: return "息屏策略";
             case SPLIT_OR_LAYOUT: return multiMember ? "分屏与布局" : "分屏卡片";
             case NEW_WINDOW: return "多开窗口";
             case APP_COMBINATIONS: return "应用组合";
-            case APPEARANCE: return "背景与输入法";
+            case APPEARANCE: return "背景与壁纸";
             case DOCK_SETTINGS: return "Dock 设置";
-            case SHORTCUTS: return "手势与快捷键";
+            case SHORTCUTS: return "手势与拖放";
             case BACK_APP: return "返回应用";
             case WORKSPACE_MODE: return "多任务平铺";
             case EMPTY: return "留空（不显示）";

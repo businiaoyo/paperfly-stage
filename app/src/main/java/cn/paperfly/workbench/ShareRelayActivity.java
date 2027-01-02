@@ -43,6 +43,11 @@ public final class ShareRelayActivity extends Activity {
             finish();
             return;
         }
+        if (!TransferRelayHub.acceptsShare(ticket)) {
+            Toast.makeText(this, "暂存架已关闭，工作台长按拖动和分享已同步停用", Toast.LENGTH_SHORT).show();
+            finish();
+            return;
+        }
         String text;
         List<Uri> sourceUris;
         String referrerPkg;
@@ -84,7 +89,7 @@ public final class ShareRelayActivity extends Activity {
         }
 
         cache.capture(sourceUris, intent.getType(), text, referrerPkg, null, null, (payload, preview) -> {
-            if (isDestroyed() || isFinishing() || !TransferRelayHub.current(ticket)) {
+            if (isDestroyed() || isFinishing() || !TransferRelayHub.acceptsShare(ticket)) {
                 cache.discard(payload.uris);
             } else {
                 TransferRelayHub.publish(ticket, payload, preview);
@@ -93,7 +98,7 @@ public final class ShareRelayActivity extends Activity {
             finish();
             overridePendingTransition(0, 0);
         }, error -> {
-            if (!isDestroyed() && !isFinishing() && TransferRelayHub.current(ticket)) showError(error);
+            if (!isDestroyed() && !isFinishing() && TransferRelayHub.acceptsShare(ticket)) showError(error);
             else finish();
         });
     }

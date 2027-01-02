@@ -47,7 +47,6 @@ public final class DesktopModeControllerTest {
         @Override public void select(String id) { fail(); }
         @Override public void close(String id) { fail(); }
         @Override public void arrange() { fail(); }
-        @Override public void add() { fail(); }
         @Override public void startMenu() { fail("Unexpected workbench menu"); }
         @Override public void openSystemPanel(PanelRequest request) { fail(); }
     }
@@ -116,10 +115,10 @@ public final class DesktopModeControllerTest {
     @Test public void activityHandleKeepsItsTouchAreaClearOfCaptionButtonsEvenOnNarrowWindows() {
         for (float dp : new float[]{1, 1.5f, 2.75f}) {
             for (float width : new float[]{238, 280, 320, 672}) {
-                float center = DesktopModeController.activityHandleCenter(width * dp, 40 * dp, dp);
-                assertTrue(center - 24 * dp >= 48 * dp);
+                float center = DesktopModeController.handleCenter(0, width * dp, 40 * dp, 1280 * dp, dp);
+                assertTrue(center - 24 * dp >= 6 * dp);
                 assertTrue(center + 24 * dp < (width - 120) * dp);
-                if (width >= 320) assertEquals(width * dp / 2, center, .01f);
+                assertEquals(30 * dp, center, .01f);
             }
         }
     }

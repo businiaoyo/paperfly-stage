@@ -25,7 +25,7 @@ final class DesktopSession {
     }
 
     static final class Window {
-        final String id;
+        String id;
         // Content bounds in scene pixels, shared by the app, its frame and input.
         float left, top, width, height;
         float insetX, insetY;
@@ -152,6 +152,21 @@ final class DesktopSession {
         Window window = get(id);
         return window != null && !window.minimized;
     }
+    /** Only pause an obscured window when one higher window covers its entire content. */
+    boolean needsLiveFrame(String id) {
+        Window window = get(id);
+        if (window == null || window.minimized) return false;
+        if (held != null) return true;
+        for (int i = stack.size() - 1; i >= 0; i--) {
+            Window other = stack.get(i);
+            if (other.minimized || other.z <= window.z) continue;
+            if (other.maximized() || (other.left <= window.left && other.top <= window.top
+                    && other.left + other.width >= window.left + window.width
+                    && other.top + other.height >= window.top + window.height)) return false;
+        }
+        return true;
+    }
+
     boolean hasMinimizedWindows() {
         for (Window window : stack) if (window.minimized) return true;
         return false;
@@ -257,6 +272,7 @@ final class DesktopSession {
         compactTitle = compact;
         float previousTitle = title;
         cancel();
+        boolean rotated = WindowCanvasPolicy.axesFlipped(sceneW, sceneH, width, height);
         float previousWorkH = workH;
         this.externalFullscreen = externalFullscreen;
         sceneW = width;
@@ -268,6 +284,12 @@ final class DesktopSession {
         areaH = Math.max(2, workH - margin * 2);
         title = Math.min(Math.round((compact ? 28 : TITLE_DP) * dp), areaH * .4f);
         for (Window window : stack) {
+            // A small overflow in portrait can project the whole close button offscreen
+            // in landscape. Re-anchor the normal bounds, including later unsnap/restore.
+            if (rotated) {
+                window.x = limit(window.x, 0, 1 - window.w);
+                window.y = limit(window.y, 0, 1 - window.h);
+            }
             if (window.pendingAreaFit) {
                 window.pendingAreaFit = false;
                 fitSavedFreeWindow(window);
@@ -334,6 +356,15 @@ final class DesktopSession {
             remember(window);
         }
         window.snap = savedSnap;
+    }
+
+    void replaceWindow(String previous, String next) {
+        if (windows.containsKey(next)) return;
+        Window slot = windows.remove(previous);
+        if (slot == null) return;
+        slot.id = next;
+        windows.put(next, slot);
+        desktopHidden.remove(previous);
     }
 
     void remove(String id) {

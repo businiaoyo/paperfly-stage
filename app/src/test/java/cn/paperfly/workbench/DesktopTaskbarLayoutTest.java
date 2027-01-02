@@ -48,9 +48,31 @@ public final class DesktopTaskbarLayoutTest {
 
     @Test public void reserveControlsAndUpToThreeTaskSlotsAtAnyDensity() {
         for (int density : new int[] {1, 2, 3}) {
-            assertEquals(0, leftBudget(360*density, 110*density, 20*density, 131*density, 46*density, 6));
-            assertEquals(101*density, leftBudget(540*density, 150*density, 20*density, 131*density, 46*density, 12));
-            assertEquals(135*density, leftBudget(540*density, 150*density, 20*density, 122*density, 46*density, 0));
+            assertEquals(0, leftBudget(360*density, 400*density, 110*density, 20*density, 131*density, 46*density, 6));
+            assertEquals(101*density, leftBudget(540*density, 400*density, 150*density, 20*density, 131*density, 46*density, 12));
+            assertEquals(135*density, leftBudget(540*density, 400*density, 150*density, 20*density, 122*density, 46*density, 0));
+        }
+    }
+
+    @Test public void narrowMenuCollapsesEvenOnEmptyDesktopAndExpandsWhenSpaceReturns() {
+        assertEquals(0, leftBudget(399, 400, 110, 60, 92, 52, 0));
+        assertEquals(100, leftBudget(400, 400, 110, 60, 92, 52, 0));
+        assertEquals(0, leftBudget(400, 400, 150, 60, 101, 52, 3));
+    }
+
+    @Test public void startLeadsArrangeDividerAndTasksAndYieldsToTrayAtAllHeights() {
+        // Tall bar with three tasks fits one pixel short of perfect centering.
+        assertEquals(423, centerLeft(900, 52, 180, 710, 287));
+        for (int height : new int[]{48, 60, 72}) {
+            int start = height / 2 + 16;
+            int arrange = height / 2 + 14;
+            int controls = start + arrange + 2 + 9;
+            int slot = height / 2 + 22;
+            assertEquals((900 - start) / 2, centerLeft(900, start, 180, 730, controls + 3 * slot));
+            int width = controls + slot;
+            int left = centerLeft(360, start, 50, 240, width);
+            assertTrue(left >= 50);
+            assertEquals(240, left + width);
         }
     }
 
@@ -65,8 +87,8 @@ public final class DesktopTaskbarLayoutTest {
     @Test public void narrowBarsKeepBothSystemPanelsDesktopAndOneTaskReachable() {
         for (float d : new float[]{1f, 1.25f, 1.5f, 2f, 2.75f, 4f}) {
             int slot = Math.round(42*d) + 2*Math.round(2*d);
-            int regular = Math.round(40*d) + 2*Math.round(38*d) + 7*Math.round(d) + 2*Math.round(4*d);
-            int margins = 2*(Math.round(6*d) + Math.round(4*d));
+            int regular = Math.round(40*d) + Math.round(38*d) + 3*Math.round(d) + 2*Math.round(4*d);
+            int margins = 2*(Math.round(6*d) + Math.round(4*d)) + Math.round(40*d);
             int tray = 2*Math.round(38*d) + Math.round(3*d) + Math.round(2*d) + Math.round(12*d);
             for (int width : new int[]{250, 280, 320}) {
                 int pixels = Math.round(width*d);
@@ -74,9 +96,9 @@ public final class DesktopTaskbarLayoutTest {
                 boolean compact = budget < tray + 2*Math.round(7*d);
                 assertEquals(width < 320, compact);
                 if (compact) {
-                    int buttons = 3*Math.round(COMPACT_BUTTON_DP*d) + 6*Math.round(d);
+                    int buttons = 2*Math.round(COMPACT_BUTTON_DP*d) + 5*Math.round(d);
                     int compactSlot = Math.round(COMPACT_TASK_DP*d) + 2*Math.round(2*d);
-                    budget = trayBudget(pixels, 2*Math.round(2*d) + Math.round(4*d), buttons, compactSlot);
+                    budget = trayBudget(pixels, 2*Math.round(2*d) + Math.round(4*d) + Math.round(COMPACT_BUTTON_DP*d), buttons, compactSlot);
                     if (width == 280) assertTrue(budget >= tray + compactSlot);
                 }
                 assertTrue(budget >= tray + (compact ? 0 : 2*Math.round(7*d)));

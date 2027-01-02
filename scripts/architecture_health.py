@@ -43,8 +43,8 @@ ROOT_CLASSES = {
     '''.split()),
     'update': {'SoftwareUpdateActivity'},
     'stage': set('''
-        EdgeBackGesture GestureEntry GestureWindowCallback HostTouchLayer InputFocusGate LiveDisplayMirror LiveMirrorPolicy MultitouchGesture
-        OpenCanvasModeController PlayerBrightness PowerOverlayView RailActivityPolicy RailLazyLoadPolicy SceneDiagnosticsQueue ScreenOffPolicy ScreenOnPolicy StageActivity
+        EdgeBackGesture GestureEntry GestureWindowCallback HostTouchLayer InputFocusGate LiveDisplayMirror LiveMirrorPolicy MouseWheelPager MultitouchGesture
+        OpenCanvasModeController PlayerBrightness PowerOverlayView RailActivityPolicy RailLazyLoadPolicy RailScrollFrame SceneDiagnosticsQueue ScreenOffPolicy ScreenOnPolicy StageActivity
         StageBackGesture StageKeyboard StageReclaimPolicy StageReenterPolicy StageRefreshRatePolicy
         StageRotationController StageTouchGestures WindowLoadQueue
     '''.split()),
@@ -63,8 +63,8 @@ ROOT_CLASSES = {
     'layout': set('''
         AppOrientationPolicy AppPanelGeometry AppPickerLayout CanvasBudget CanvasCommitQueue CanvasMotionMapper
         CanvasSize CardSession DesktopSession DividerActionSpec WorkspaceModeSpec DockModel FreeformGestureExclusion ImeCanvasCompat InstancePolicy
-        LayoutEngine OpenCanvasLayout OpenCanvasPair OpenCanvasPeekGesture OpenCanvasPinchGesture OpenCanvasSession PaneLayout ParallelLayout ParallelDividerPlan ParallelSession
-        PortraitCompatibility RailLayout RailRadialMenuLayout RotationHysteresisPolicy StageCardPose StageChromePolicy
+        LayoutEngine OpenCanvasLayout OpenCanvasPair OpenCanvasPeekGesture OpenCanvasPinchGesture OpenCanvasSession PaneLayout ParallelLayout DividerDoubleTap ParallelSession
+        PortraitCompatibility RailLayout RailRadialMenuLayout RailScrollMotion RotationHysteresisPolicy StageCardPose StageChromePolicy
         StageFullscreenMotion StageGeometry StageLayout StageMotion StagePresentation StageSettingsSpec StageSlots
         ViewportPlanner WindowActionSpec WindowCanvasPolicy
     '''.split()),
@@ -73,10 +73,10 @@ ROOT_CLASSES = {
         DockMenuPresentation DockPopover DockPreferencesPanel FloatingHubEditor HostImeLayer HostModalSurface
         ImeCompatBanner InsetBackdropHost MemorySamplingPolicy NotificationSettingsPanel ParallelControlsPresentation
         OpenCanvasLayoutPicker OpenCanvasOverlay OpenCanvasResizePreview
-        ParallelDividerMenu ParallelDividers ParallelDockGesture ParallelDockHandle TiledDockHandle ParallelDropFeedback HyperQuickNavOverlay
+        ParallelDividers ParallelDockGesture ParallelDockHandle TiledDockHandle ParallelDropFeedback
         ParallelEdgeDrop ParallelEdgeGesture ParallelLayoutPicker ParallelSlotPicker ParallelWindowControls
         PickerBackdrop PortraitLayoutHint PreviewCopy RailAppBadge RailFramePreview RailGesture RailRadialMenu
-        SecureWindowBanner ShortcutsPanel SplitCardPanel SplitDivider SplitWindowMenu StageControls
+        SecureWindowBanner ShortcutsPanel SplitCardPanel SplitDivider StageControls
         StageDock StageLoadingView StageMenu StageMenuCustomization StageMenuCustomizerPanel StageMenuPresentation StageMorePanel StageScene
         TopRailHandle TransitionScale WallpaperBackdrop WindowActionMenu WindowArrangementPanel WindowArrangementPreview WindowChrome WindowHandleRenderer
         WorkbenchDialog WorkbenchFloatingHub WorkbenchIcon WorkbenchUi WorkspaceBackground WorkspaceLabels

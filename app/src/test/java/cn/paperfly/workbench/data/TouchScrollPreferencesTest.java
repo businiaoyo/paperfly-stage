@@ -22,6 +22,12 @@ public final class TouchScrollPreferencesTest {
         assertEquals(TouchScrollPreferences.Mode.TOUCH_SWIPE, prefs.mode(KUAISHOU));
         assertEquals(TouchScrollPreferences.Mode.TOUCH_SWIPE, prefs.mode("com.kuaishou.nebula"));
         assertEquals(TouchScrollPreferences.Mode.TOUCH_SWIPE, prefs.mode(XHS));
+        // Physical wheel-paging defaults must stay decoupled from companion touchpad defaults.
+        assertEquals(TouchScrollPreferences.Mode.WHEEL, prefs.mode("com.phoenix.read"));
+        assertEquals(TouchScrollPreferences.Mode.WHEEL, prefs.mode("com.phoenix.read.oversea.gp"));
+        assertEquals(TouchScrollPreferences.Mode.WHEEL, prefs.mode("com.dz.hmjc"));
+        assertEquals(TouchScrollPreferences.Mode.WHEEL, prefs.mode("com.jz.xydj"));
+        assertFalse(prefs.enabled("com.phoenix.read"));
         assertEquals(TouchScrollPreferences.Mode.WHEEL, prefs.mode("com.tencent.mm"));
         assertEquals(TouchScrollPreferences.Mode.WHEEL, prefs.mode("com.android.chrome"));
         assertTrue(prefs.enabled(BILI));
