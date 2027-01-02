@@ -125,6 +125,15 @@ public final class ExternalCursorOverlay extends View {
         if (!sameDrag) invalidate();
     }
 
+    void rescalePosition(float x, float y) {
+        if (!visible) return;
+        cursorX = x;
+        cursorY = y;
+        setTranslationX(x - HOTSPOT);
+        setTranslationY(y - HOTSPOT);
+        invalidate();
+    }
+
     void hideForNativeMouse() {
         if (!visible) return;
         visible = false;
@@ -157,7 +166,7 @@ public final class ExternalCursorOverlay extends View {
     }
 
     void cancelDrag() {
-        updatePosition(cursorX, cursorY, false);
+        if (visible) updatePosition(cursorX, cursorY, false);
     }
 
     private static void fingers(Path path, float index, float middle, float ring, float pinky) {

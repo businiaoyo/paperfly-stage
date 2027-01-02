@@ -7,6 +7,7 @@ import cn.paperfly.workbench.model.TrackpadConfig.SwipeDirection;
 /** Touchpad recognizer. All times use the same monotonic clock as the input events. */
 public final class TrackpadEngine {
     public interface Listener {
+        default void onCursorRescaled(float x, float y) {}
         void onCursorMoved(float x, float y, boolean dragging);
         void onPrimaryClick(float x, float y);
         void onPrimaryDragStart(float x, float y);
@@ -106,6 +107,7 @@ public final class TrackpadEngine {
             displayWidth = width;
             displayHeight = height;
             updateReach();
+            if (listener != null) listener.onCursorRescaled(cursorX, cursorY);
         }
         // A metrics refresh is not a pad gesture. Only real input may reveal
         // the companion cursor alongside an already attached system mouse.

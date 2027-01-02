@@ -21,7 +21,9 @@ import java.lang.reflect.Method;
 import java.nio.charset.StandardCharsets;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.Executor;
 
 /** Helper-only temporary associations. The client can select an output, never a device or port. */
@@ -29,7 +31,11 @@ import java.util.concurrent.Executor;
 final class ExternalMouseRoute implements InputManager.InputDeviceListener, DisplayManager.DisplayListener {
     private final Context context;
     private final Executor worker;
-    private final Map<Integer, MouseRouteGuard> owned = new HashMap<>();
+    private final Map<Integer, MouseBinding> owned = new HashMap<>();
+    // Removing a route can itself emit Changed. Allow one rebind per incarnation.
+    private final Set<Integer> retried = new HashSet<>();
+    private final Set<Integer> blocked = new HashSet<>();
+    private MouseScanPlan scans = new MouseScanPlan();
     private final Handler main = new Handler(Looper.getMainLooper());
     private DisplayManager displays;
     private InputManager inputs;
@@ -45,7 +51,7 @@ final class ExternalMouseRoute implements InputManager.InputDeviceListener, Disp
     synchronized void start(int target) {
         if (target == output && target > 0) return;
         release();
-        if (context == null || target <= 0 || Build.VERSION.SDK_INT < 35 || !owned.isEmpty()) return;
+        if (context == null || target <= 0 || Build.VERSION.SDK_INT < 35) return;
         try {
             displays = context.getSystemService(DisplayManager.class);
             inputs = context.getSystemService(InputManager.class);
@@ -103,8 +109,42 @@ final class ExternalMouseRoute implements InputManager.InputDeviceListener, Disp
     }
 
     private void scheduleScan() {
+        if (output == 0 || !scans.request()) return;
         int ticket = generation;
-        worker.execute(() -> scan(ticket));
+        worker.execute(() -> {
+            try {
+                scan(ticket);
+            } finally {
+                synchronized (this) {
+                    if (ticket == generation && scans.finish()) scheduleScan();
+                }
+            }
+        });
+    }
+
+    private void rescan() {
+        if (output == 0) return;
+        scheduleScan();
+        if (scans.restart()) postNextScan(generation);
+    }
+
+    private void postNextScan(int ticket) {
+        main.postDelayed(() -> {
+            synchronized (this) {
+                if (ticket != generation || output == 0) return;
+                scheduleScan();
+                if (scans.advance()) postNextScan(ticket);
+            }
+        }, scans.delay());
+    }
+
+    private boolean validOutput() {
+        Display display = displays.getDisplay(output);
+        return display != null && display.isValid() && display.getState() == Display.STATE_ON;
+    }
+
+    private static void log(int id, int target, String result) {
+        android.util.Log.i("WorkbenchExternal", "Mouse id=" + id + " output=" + target + " " + result);
     }
 
     // Never dump under the session/engine lock or on a motion callback.
@@ -116,11 +156,15 @@ final class ExternalMouseRoute implements InputManager.InputDeviceListener, Disp
             String destination;
             synchronized (this) {
                 if (ticket != generation || output == 0) return;
+                if (!validOutput()) { release(); return; }
+                // Added may precede Removed. Reconcile stale owners even if the new ID
+                // already inherited the association and is absent from the candidates.
+                for (int id : owned.keySet().toArray(new Integer[0])) check(id, false);
                 destination = uniqueId;
                 descriptorCapable = addByDesc != null && removeByDesc != null;
                 for (int id : inputs.getInputDeviceIds()) {
                     InputDevice device = inputs.getInputDevice(id);
-                    if (owned.containsKey(id)) continue;
+                    if (owned.containsKey(id) || blocked.contains(id)) continue;
                     boolean portOk = eligibleForPort(device);
                     if (portOk || eligibleForDescriptor(device)) {
                         candidates.put(id, device.getDescriptor());
@@ -139,6 +183,11 @@ final class ExternalMouseRoute implements InputManager.InputDeviceListener, Disp
                 if (byDescriptor && !descriptorCapable) continue;
                 String key = byDescriptor ? (ports.hasCursorDescriptor(descriptor) ? descriptor : null) : port;
                 if (key == null) continue;
+                synchronized (this) {
+                    if (ticket != generation) return;
+                    if (blocked.contains(id) || MouseBinding.occupied(owned, id, descriptor,
+                            key, byDescriptor)) continue;
+                }
                 MouseRouteGuard guard;
                 try {
                     guard = MouseRouteGuard.arm(context, main, key, destination, byDescriptor);
@@ -149,14 +198,16 @@ final class ExternalMouseRoute implements InputManager.InputDeviceListener, Disp
                 boolean assigned = false;
                 try {
                     synchronized (this) {
-                        if (ticket != generation || output == 0 || displays.getDisplay(output) == null) return;
-                        if (owned.containsKey(id) || owned.values().stream()
-                                .anyMatch(g -> g.byDescriptor == byDescriptor && key.equals(g.key))) continue;
+                        if (ticket != generation || output == 0) return;
+                        if (!validOutput()) { release(); return; }
+                        if (blocked.contains(id) || MouseBinding.occupied(owned, id, descriptor,
+                                key, byDescriptor)) continue;
                         InputDevice device = inputs.getInputDevice(id);
                         boolean stillEligible = byDescriptor ? eligibleForDescriptor(device) : eligibleForPort(device);
                         if (!stillEligible || !descriptor.equals(device.getDescriptor())) continue;
                         (byDescriptor ? addByDesc : add).invoke(inputs, key, destination);
-                        owned.put(id, guard);
+                        owned.put(id, new MouseBinding(guard, descriptor, output));
+                        log(id, output, "binding");
                         assigned = true;
                         main.postDelayed(() -> verify(ticket, id, guard), 500L);
                     }
@@ -172,28 +223,53 @@ final class ExternalMouseRoute implements InputManager.InputDeviceListener, Disp
     }
 
     private synchronized void verify(int ticket, int id, MouseRouteGuard guard) {
-        if (ticket != generation || guard != owned.get(id)) return;
+        if (ticket != generation || !owned.containsKey(id) || owned.get(id).guard != guard) return;
+        check(id, true);
+    }
+
+    private void check(int id, boolean deadline) {
+        MouseBinding binding = owned.get(id);
+        if (binding == null || binding.restoring) return;
+        boolean stable = binding.stable;
         try {
             InputDevice device = inputs.getInputDevice(id);
-            if (device != null && device.isEnabled() && (int) associated.invoke(device) == output) return;
-        } catch (ReflectiveOperationException | RuntimeException | LinkageError ignored) {}
+            if (!binding.shouldRestore(device == null ? null : device.getDescriptor(),
+                    device != null && device.isEnabled(), device == null ? -1 : (int) associated.invoke(device),
+                    deadline)) {
+                if (!stable && binding.stable) log(id, binding.output, "verified");
+                return;
+            }
+            if (device == null || binding.descriptor.equals(device.getDescriptor())) {
+                if (!retried.add(id)) blocked.add(id);
+            }
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError ignored) {
+            if (!deadline && !stable) return;
+            blocked.add(id);
+        }
+        log(id, binding.output, "verification failed");
         restore(id, 0);
+        rescan();
     }
 
     private void restore(int id, int attempt) {
-        MouseRouteGuard guard = owned.get(id);
-        if (guard == null) return;
+        MouseBinding binding = owned.get(id);
+        if (binding == null) return;
+        binding.restoring = true;
+        MouseRouteGuard guard = binding.guard;
         try {
             (guard.byDescriptor ? removeByDesc : remove).invoke(inputs, guard.key);
-            owned.remove(id);
             guard.disarm();
+            log(id, binding.output, "restored");
+            binding.restored(owned, id, attempt, this::rescan);
         } catch (ReflectiveOperationException | RuntimeException | LinkageError failure) {
-            android.util.Log.w("WorkbenchExternal", "Temporary mouse route restoration pending");
+            if (attempt == 0) log(id, binding.output, "restore pending");
+            int ticket = generation;
             if (attempt < 3) main.postDelayed(() -> {
                 synchronized (this) {
-                    if (owned.get(id) == guard) restore(id, attempt + 1);
+                    if (ticket == generation && owned.get(id) == binding) restore(id, attempt + 1);
                 }
             }, 500L << attempt);
+            else log(id, binding.output, "restore failed");
         }
     }
 
@@ -201,6 +277,9 @@ final class ExternalMouseRoute implements InputManager.InputDeviceListener, Disp
         long identity = Binder.clearCallingIdentity();
         try {
             generation++;
+            scans = new MouseScanPlan();
+            retried.clear();
+            blocked.clear();
             if (output != 0) {
                 output = 0;
                 try { inputs.unregisterInputDeviceListener(this); } catch (RuntimeException ignored) {}
@@ -214,24 +293,33 @@ final class ExternalMouseRoute implements InputManager.InputDeviceListener, Disp
 
     @Override public synchronized void onDisplayRemoved(int id) { if (id == output) release(); }
     @Override public void onDisplayAdded(int id) {}
-    @Override public void onDisplayChanged(int id) {}
-    @Override public synchronized void onInputDeviceAdded(int id) { if (output > 0) scheduleScan(); }
-    @Override public synchronized void onInputDeviceRemoved(int id) { restore(id, 0); }
+    @Override public synchronized void onDisplayChanged(int id) {
+        if (id == output && output > 0 && !validOutput()) release();
+    }
+
+    @Override public synchronized void onInputDeviceAdded(int id) {
+        if (output == 0) return;
+        log(id, output, "added");
+        retried.remove(id);
+        blocked.remove(id);
+        rescan();
+    }
+
+    @Override public synchronized void onInputDeviceRemoved(int id) {
+        if (output == 0) return;
+        log(id, output, "removed");
+        // Do not rebind a stale entry still visible in the inventory after Removed.
+        retried.remove(id);
+        blocked.add(id);
+        MouseBinding binding = owned.get(id);
+        if (binding != null && !binding.restoring) restore(id, 0);
+        rescan();
+    }
+
     @Override public synchronized void onInputDeviceChanged(int id) {
-        if (output <= 0) return;
-        if (owned.containsKey(id)) {
-            try {
-                InputDevice device = inputs.getInputDevice(id);
-                if (device == null || !device.isEnabled() || (int) associated.invoke(device) != output) {
-                    restore(id, 0);
-                } else {
-                    return;
-                }
-            } catch (ReflectiveOperationException | RuntimeException | LinkageError ignored) {
-                restore(id, 0);
-            }
-        }
-        scheduleScan();
+        if (output == 0) return;
+        if (owned.containsKey(id)) check(id, false);
+        else if (!blocked.contains(id)) scheduleScan();
     }
 
     // The public device descriptor has no physical port. Use only the bounded EventHub

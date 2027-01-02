@@ -11,6 +11,20 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 
 public final class TrackpadEngineTest {
+    @Test public void shrinkPublishesRescaledPositionWithoutGestureOrWake() {
+        RecordingListener listener = new RecordingListener();
+        TrackpadEngine pad = new TrackpadEngine(8, 1, listener);
+        pad.positionMouse(99, 99, 0, 0, 100, 100);
+        pad.setDisplaySize(640, 360);
+        assertEquals(639, listener.scaledX, 0);
+        assertEquals(359, listener.scaledY, 0);
+        assertEquals(pad.cursorX(), listener.scaledX, 0);
+        assertEquals(pad.cursorY(), listener.scaledY, 0);
+        assertEquals(0, listener.lastX, 0);
+        assertEquals(0, listener.lastY, 0);
+        assertTrue(listener.events.isEmpty());
+    }
+
     @Test public void displayOpeningAndRotationDoNotSynthesizeMouseMotion() {
         RecordingListener listener = new RecordingListener();
         TrackpadEngine pad = new TrackpadEngine(8, 1, listener);
@@ -157,7 +171,8 @@ public final class TrackpadEngineTest {
 
     private static final class RecordingListener implements TrackpadEngine.Listener {
         final List<String> events = new ArrayList<>();
-        float lastX, lastY, secondaryX;
+        float lastX, lastY, secondaryX, scaledX, scaledY;
+        @Override public void onCursorRescaled(float x, float y) { scaledX = x; scaledY = y; }
         float scrollX, scrollY;
         int scrollEnds;
         boolean nativeMomentum;

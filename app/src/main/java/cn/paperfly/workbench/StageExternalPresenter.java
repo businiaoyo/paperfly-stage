@@ -863,6 +863,7 @@ final class StageExternalPresenter {
                         }
                         cancelInput();
                         nativeMouse = false;
+                        if (presentation != null) presentation.setDirectMouse(direct);
                         syncMouseOutput();
                     }
                     @Override public SystemPointerSpeed pointerSpeed() { return systemPointerSpeed(); }
@@ -1393,6 +1394,7 @@ final class StageExternalPresenter {
                             });
                         }
                     });
+            extPres.setDirectMouse(prefs.mouseRoute().direct());
             extPres.applyViewport(viewport);
             extPres.setPrivacyCurtain(privacyCurtainEnabled);
             extPres.attachStageView(backdropHost);
@@ -1532,6 +1534,9 @@ final class StageExternalPresenter {
 
     private CompanionDeckView createCompanionDeck() {
         return new CompanionDeckView(activity, new CompanionDeckView.Actions() {
+            @Override public void onCursorRescaled(float x, float y) {
+                if (presentation != null) presentation.rescaleCursor(x, y);
+            }
             @Override public void onCursorMove(float x, float y, boolean dragging) {
                 if (presentation != null) presentation.updateCursor(x, y, dragging);
                 if (isActive() && !privacyCurtainEnabled && host.isForeground()) {

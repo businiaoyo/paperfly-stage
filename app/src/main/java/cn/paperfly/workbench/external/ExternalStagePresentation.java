@@ -59,6 +59,7 @@ public final class ExternalStagePresentation extends Presentation {
     private boolean dragging;
     private boolean syntheticTrackpadDrag;
     private int dragSource, dragDeviceId;
+    private boolean directMouse = true;
     private boolean privacyEnabled;
     private boolean closingExplicitly;
 
@@ -301,6 +302,19 @@ public final class ExternalStagePresentation extends Presentation {
         return view;
     }
 
+    public void setDirectMouse(boolean direct) { directMouse = direct; }
+
+    public void rescaleCursor(float x, float y) {
+        if (cursorOverlay != null) cursorOverlay.rescalePosition(x, y);
+    }
+
+    private void nativeCursor(MotionEvent event) {
+        if (cursorOverlay != null && attachedStage != null && ExternalPointerTarget.isMouse(event)
+                && ExternalPointerTarget.nativeCursor(directMouse, event.getDeviceId(),
+                        event.getToolType(0), event.getActionMasked(), event.getX(), event.getY(),
+                        root.getWidth(), root.getHeight())) cursorOverlay.hideForNativeMouse();
+    }
+
     public void updateCursorScale(float density) {
         if (cursorOverlay != null) cursorOverlay.setDensityScale(density);
     }
@@ -483,8 +497,7 @@ public final class ExternalStagePresentation extends Presentation {
 
     @Override public boolean dispatchGenericMotionEvent(MotionEvent event) {
         if (privacyEnabled) return true;
-        if (cursorOverlay != null && ExternalPointerTarget.isMouse(event)
-                && event.getActionMasked() != MotionEvent.ACTION_HOVER_EXIT) cursorOverlay.hideForNativeMouse();
+        nativeCursor(event);
         if (callbacks != null && attachedStage != null) {
             if (event.getActionMasked() == MotionEvent.ACTION_SCROLL) callbacks.onNativeScroll();
             return dispatchNativeMotionToStage(event, true);
@@ -497,7 +510,7 @@ public final class ExternalStagePresentation extends Presentation {
         if (event.getActionMasked() == MotionEvent.ACTION_DOWN) {
             if (callbacks != null) callbacks.onNativePress(ExternalPointerTarget.isMouse(event));
             cancelSyntheticInput();
-            if (cursorOverlay != null && ExternalPointerTarget.isMouse(event)) cursorOverlay.hideForNativeMouse();
+            nativeCursor(event);
         }
         if (callbacks != null && attachedStage != null) {
             return dispatchNativeMotionToStage(event, false);
