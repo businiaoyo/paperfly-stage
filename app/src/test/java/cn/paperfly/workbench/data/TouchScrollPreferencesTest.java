@@ -22,6 +22,10 @@ public final class TouchScrollPreferencesTest {
         assertEquals(TouchScrollPreferences.Mode.TOUCH_SWIPE, prefs.mode(KUAISHOU));
         assertEquals(TouchScrollPreferences.Mode.TOUCH_SWIPE, prefs.mode("com.kuaishou.nebula"));
         assertEquals(TouchScrollPreferences.Mode.TOUCH_SWIPE, prefs.mode(XHS));
+        assertEquals(TouchScrollPreferences.Mode.TOUCH_SWIPE, prefs.mode("com.phoenix.read"));
+        assertEquals(TouchScrollPreferences.Mode.TOUCH_SWIPE, prefs.mode("com.phoenix.read.oversea.gp"));
+        assertEquals(TouchScrollPreferences.Mode.TOUCH_SWIPE, prefs.mode("com.dz.hmjc"));
+        assertEquals(TouchScrollPreferences.Mode.TOUCH_SWIPE, prefs.mode("com.jz.xydj"));
         assertEquals(TouchScrollPreferences.Mode.WHEEL, prefs.mode("com.tencent.mm"));
         assertEquals(TouchScrollPreferences.Mode.WHEEL, prefs.mode("com.android.chrome"));
         assertTrue(prefs.enabled(BILI));

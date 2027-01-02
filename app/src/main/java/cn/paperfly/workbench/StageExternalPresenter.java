@@ -84,6 +84,9 @@ final class StageExternalPresenter {
         void syncRefreshRate();
         default void onLocalBlackoutChanged(boolean blackout) {}
         void onDefaultDisplayChanged();
+        default boolean wheelPagingEnabled(String packageName) { return false; }
+        default void setWheelPagingEnabled(String packageName, boolean enabled) {}
+        default void cancelWheelPaging() {}
         void notice(String message);
     }
 
@@ -155,6 +158,10 @@ final class StageExternalPresenter {
 
     boolean acquireTouchScroll(StageTouchScroll.Target app, String pkg, int dpi, MotionEvent event) {
         return touchScroll != null && touchScroll.acquire(app, pkg, dpi, event);
+    }
+
+    boolean isDispatchingCompanionScroll() {
+        return touchScroll != null && touchScroll.isDispatchingSynthetic();
     }
 
     void interruptTouchScroll(StageTouchScroll.Target app) {
@@ -679,6 +686,7 @@ final class StageExternalPresenter {
         if (privacyCurtainEnabled == enabled && presentation.isPrivacyCurtainEnabled() == enabled) return;
         cancelInput();
         if (enabled && touchScroll != null) touchScroll.interrupt();
+        if (enabled) host.cancelWheelPaging();
         if (enabled) cancelScreenshot();
         privacyCurtainEnabled = enabled;
         presentation.setPrivacyCurtain(privacyCurtainEnabled);
@@ -864,6 +872,14 @@ final class StageExternalPresenter {
                         if (!prefs.setTouchScroll(targetPkg, enabled)) {
                             host.notice("原有配置无法读取，本次更改仅在当前会话生效");
                         }
+                    }
+
+                    @Override public boolean activeAppWheelPaging() {
+                        return host.wheelPagingEnabled(targetPkg);
+                    }
+
+                    @Override public void onToggleAppWheelPaging(boolean enabled) {
+                        host.setWheelPagingEnabled(targetPkg, enabled);
                     }
 
                     @Override public void onToggleNaturalScroll(boolean enabled) {
@@ -1422,6 +1438,7 @@ final class StageExternalPresenter {
             touchScroll.end();
             touchScroll = null;
         }
+        host.cancelWheelPaging();
         if (output != null) output.close();
         output = null;
         if (persistMirror) {
@@ -1513,6 +1530,7 @@ final class StageExternalPresenter {
             }
             @Override public void onScroll(float x, float y, float hScroll, float vScroll) {
                 if (presentation != null && touchScroll != null && !privacyCurtainEnabled && host.isForeground()) {
+                    host.cancelWheelPaging();
                     touchScroll.dispatch(presentation, x, y, hScroll, vScroll);
                 }
             }

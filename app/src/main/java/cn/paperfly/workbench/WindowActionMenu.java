@@ -44,6 +44,9 @@ final class WindowActionMenu {
         default PairSync sync() { return null; }
         default String desktopRatio() { return "自动"; }
         default void desktopRatios(WorkbenchDialog menu, LinearLayout group) {}
+        default boolean wheelPagingSupported() { return false; }
+        default boolean wheelPagingEnabled() { return false; }
+        default boolean setWheelPagingEnabled(boolean enabled) { return false; }
     }
 
     record Width(float current, boolean previous, boolean next, boolean vertical, boolean pair) {}
@@ -132,6 +135,7 @@ final class WindowActionMenu {
         if (width == null || width.previous() || width.next()) {
             for (var command : spec.specific()) add(command, false);
         }
+        wheelPagingOption();
 
         // Destructive close: neutral dark surface + restrained low-saturation muted red text (no red fill)
         WorkbenchUi.space(dialog.body, 9);
@@ -234,6 +238,10 @@ final class WindowActionMenu {
     }
 
     private Switch specificSwitch(String label, boolean checked) {
+        return specificSwitch(label, null, checked);
+    }
+
+    private Switch specificSwitch(String label, String subtitle, boolean checked) {
         specificRow = null;
         if (specificSwitches == null) {
             WorkbenchUi.space(dialog.body, 9);
@@ -250,14 +258,29 @@ final class WindowActionMenu {
         }
         LinearLayout row = new LinearLayout(c);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setMinimumHeight(dp(c, 46));
-        row.setPadding(dp(c, 13), 0, dp(c, 13), 0);
+        row.setMinimumHeight(dp(c, subtitle == null ? 46 : 52));
+        row.setPadding(dp(c, 13), dp(c, subtitle == null ? 0 : 7), dp(c, 13), dp(c, subtitle == null ? 0 : 7));
         row.setBackground(WorkbenchUi.touch(c, 0, 0));
         row.setFocusable(true);
         HostPointerIcons.setHand(row);
-        TextView title = WorkbenchUi.text(c, label, 13.5f, WorkbenchTokens.INK);
-        title.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
-        row.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
+        if (subtitle == null || subtitle.isEmpty()) {
+            TextView title = WorkbenchUi.text(c, label, 13.5f, WorkbenchTokens.INK);
+            title.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+            row.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
+        } else {
+            LinearLayout copy = WorkbenchUi.column(c);
+            TextView title = WorkbenchUi.text(c, label, 13.5f, WorkbenchTokens.INK);
+            title.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+            copy.addView(title, -1, -2);
+            TextView sub = WorkbenchUi.text(c, subtitle, 11.5f, WorkbenchTokens.TERTIARY);
+            sub.setSingleLine();
+            sub.setEllipsize(TextUtils.TruncateAt.END);
+            sub.setPadding(0, dp(c, 2), 0, 0);
+            copy.addView(sub, -1, -2);
+            LinearLayout.LayoutParams copyLp = new LinearLayout.LayoutParams(0, -2, 1);
+            copyLp.setMarginEnd(dp(c, 8));
+            row.addView(copy, copyLp);
+        }
         Switch toggle = new Switch(c);
         toggle.setShowText(false);
         toggle.setContentDescription(label);
@@ -267,6 +290,25 @@ final class WindowActionMenu {
         row.setOnClickListener(v -> { if (toggle.isEnabled()) toggle.setChecked(!toggle.isChecked()); });
         specificSwitches.addView(row, -1, -2);
         return toggle;
+    }
+
+    private void wheelPagingOption() {
+        if (!actions.wheelPagingSupported()) return;
+        Switch toggle = specificSwitch("滚轮切集", "鼠标滚轮一格翻页 · 适合短剧/短视频",
+                actions.wheelPagingEnabled());
+        boolean[] syncing = {false};
+        toggle.setOnCheckedChangeListener((buttonView, isChecked) -> {
+            if (syncing[0]) return;
+            boolean next = valid.getAsBoolean() ? actions.setWheelPagingEnabled(isChecked) : !isChecked;
+            if (toggle.isChecked() != next) {
+                syncing[0] = true;
+                try {
+                    toggle.setChecked(next);
+                } finally {
+                    syncing[0] = false;
+                }
+            }
+        });
     }
 
     private void add(WindowActionSpec.Command command, boolean inCommon) {

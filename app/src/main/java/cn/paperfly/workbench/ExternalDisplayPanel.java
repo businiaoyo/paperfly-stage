@@ -45,6 +45,8 @@ final class ExternalDisplayPanel {
         void onToggleDoubleTapDrag(boolean enabled);
         boolean activeAppTouchScroll();
         void onToggleAppTouchScroll(boolean enabled);
+        default boolean activeAppWheelPaging() { return false; }
+        default void onToggleAppWheelPaging(boolean enabled) {}
         void onTogglePromptOnConnect(boolean enabled);
     }
 
@@ -592,6 +594,12 @@ final class ExternalDisplayPanel {
                     activeAppName + " · 列表滑不动或刷短视频连跳时开启，双指上下滑模拟手指跟手拖动",
                     actions.activeAppTouchScroll(), true, true,
                     on -> on ? "触摸滑动" : "鼠标滚轮", null, actions::onToggleAppTouchScroll);
+        }
+        if (activeAppName != null && !activeAppName.isEmpty()) {
+            dialog.switchRowLive(togglesGroup, WorkbenchIcon.Kind.SWITCH_MODE, "滚轮切集",
+                    activeAppName + " · 开启后鼠标滚轮每滚一格自动上/下翻页，适合短剧/短视频",
+                    actions.activeAppWheelPaging(), true, true,
+                    on -> on ? "滚轮翻页" : "默认滚轮", null, actions::onToggleAppWheelPaging);
         }
         dialog.switchRowLive(togglesGroup, WorkbenchIcon.Kind.SWITCH_MODE, "自然双指滚动",
                 "内容跟随手指方向滚动，关闭后切换为传统滚轮方向",
