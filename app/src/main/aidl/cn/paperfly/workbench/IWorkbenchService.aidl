@@ -75,5 +75,6 @@ interface IWorkbenchService {
     Bundle liveActivityLayoutForPhoneIme(int displayId, long tapElapsedMs, long tapWallMs, IBinder session) = 62;
     // Session-scoped physical output only. Device selection stays entirely inside the helper.
     void routeExternalMouse(int displayId, IBinder session) = 63;
+    boolean setSystemPointerSpeed(int speed, IBinder session) = 64;
     void destroy() = 16777114;
 }

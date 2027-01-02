@@ -30,6 +30,12 @@ public final class StageSettingsSpecTest {
 
         List<StageSettingsSpec.Section> sections = StageSettingsSpec.buildMoreSections(presentation.moreRows(), summary);
         assertEquals(4, sections.size());
+        var external = new StageMorePanel.SearchEntry(StageMorePanel.Tab.DISPLAY,
+                find(sections, StageMenuPresentation.Command.EXTERNAL_DISPLAY));
+        for (String query : List.of("鼠标速度", "指针速度", "灵敏度", "鼠标灵敏度")) {
+            assertTrue(query, external.matches(query));
+        }
+        assertTrue(external.opensExternal);
 
         assertEquals(List.of("窗口与多窗", "显示", "交互", "系统"),
                 sections.stream().map(section -> section.kind.title).toList());

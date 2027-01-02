@@ -1438,7 +1438,10 @@ public final class StageActivity extends Activity {
             if(connected==null){service=null;return;}
         }
         if(service!=connected){
-            if(service==null||service.asBinder()!=connected.asBinder())externalPresenter.setServiceCanvasEdge(0);
+            if(service==null||service.asBinder()!=connected.asBinder()){
+                externalPresenter.setServiceCanvasEdge(0);
+                externalPresenter.setPointerSpeedService(null);
+            }
             focusGate.invalidate();inputStatusVerified=false;liveSurfaceRefresh=null;
             mirrorDisplaySupported=android.os.Build.VERSION.SDK_INT>=LiveMirrorPolicy.MIN_SDK;
             mirrorFailureCount=0;
@@ -8213,7 +8216,10 @@ public final class StageActivity extends Activity {
                     inputStatusRunning=false;
                     if(ending||service==null||service.asBinder()!=remote.asBinder())return;
                     if(status!=null)liveSurfaceRefresh=status.getBoolean(WorkbenchService.LIVE_SURFACE_REFRESH);
-                    if(status!=null)externalPresenter.setServiceCanvasEdge(status.getInt(CanvasSize.SERVICE_MAX_EDGE));
+                    if(status!=null){
+                        externalPresenter.setServiceCanvasEdge(status.getInt(CanvasSize.SERVICE_MAX_EDGE));
+                        externalPresenter.setPointerSpeedService(status.getBoolean(WorkbenchService.SYSTEM_POINTER_SPEED)?remote:null);
+                    }
                     if(status!=null&&status.getBoolean(LiveInputCompatibility.SECURE_INPUT_NOT_NEEDED))inputStatusVerified=true;
                     if(status!=null&&status.getBoolean(LiveInputCompatibility.SECURE_INPUT_BLOCKED))showSecureInputGuide();
                 });

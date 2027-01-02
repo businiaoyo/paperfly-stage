@@ -24,6 +24,25 @@ import java.util.List;
  * and full breadcrumb back navigation.
  */
 final class ExternalDisplayPanel {
+    private static void systemMouseSlider(Context c, LinearLayout mouse, SystemPointerSpeed speed) {
+        TextView hint = WorkbenchUi.text(c, "正在读取系统指针速度…", 12, WorkbenchUi.MUTED_READABLE);
+        class Row {
+            final WorkbenchUi.SliderState slider = WorkbenchUi.slider(c, mouse, "鼠标速度（系统直连）",
+                    0, SystemPointerSpeed.MIN, SystemPointerSpeed.MAX, SystemPointerSpeed.DEFAULT, "",
+                    value -> speed.request(value, this::render), true);
+
+            void render(SystemPointerSpeed.State state) {
+                slider.show(state.value(), state.error() == null);
+                hint.setText(state.error() == null
+                        ? "鼠标由系统直接送到外屏，调节会同步更改系统指针速度" : state.error());
+            }
+        }
+        Row row = new Row();
+        row.slider.show(null, false);
+        mouse.addView(hint);
+        speed.request(null, row::render);
+    }
+
     interface Actions {
         void onOutputMode();
         void onRecoverPicture();
@@ -37,6 +56,7 @@ final class ExternalDisplayPanel {
         void onSelectActiveAppScale(ExternalDisplayPolicy.AppScalePreset preset);
         void onSelectAspectMode(ExternalDisplayPolicy.AspectMode aspectMode);
         boolean nativeMouse();
+        SystemPointerSpeed pointerSpeed();
         void onMouseSpeed(int percent);
         void onSelectSensitivity(float sensitivity);
         void onTogglePrivacyCurtain();
@@ -320,7 +340,7 @@ final class ExternalDisplayPanel {
         }
         LinearLayout mouse = paddedColumn(c);
         if (extended && actions.nativeMouse()) {
-            mouse.addView(WorkbenchUi.text(c, "鼠标由系统直接送到外屏，指针速度跟随系统设置", 13, WorkbenchUi.MUTED_READABLE));
+            systemMouseSlider(c, mouse, actions.pointerSpeed());
         } else {
             WorkbenchUi.slider(c, mouse, "鼠标速度", prefs.mouseSpeed().percent(), MouseSpeed.MIN,
                     MouseSpeed.MAX, MouseSpeed.DEFAULT, "%", actions::onMouseSpeed);

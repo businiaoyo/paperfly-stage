@@ -158,7 +158,10 @@ final class StageMorePanel {
 
         Runnable openSearch = () -> {
             if (activeSearch[0] != null && activeSearch[0].isShowing()) return;
-            activeSearch[0] = showSearchDialog(activity, sections, tab -> {
+            activeSearch[0] = showSearchDialog(activity, sections, () -> {
+                recordLeave.run();
+                actions.externalDisplay();
+            }, tab -> {
                 pendingInitialScrollY[0] = 0;
                 activeTab[0] = tab;
                 for (Runnable r : navRefreshers) r.run();
@@ -460,23 +463,38 @@ final class StageMorePanel {
         return dialog;
     }
 
-    private static final class SearchEntry {
+    static final class SearchEntry {
         final Tab tab;
         final String title;
         final String summary;
         final String keywords;
+        final boolean opensExternal;
+
+        SearchEntry(Tab tab, StageSettingsSpec.Item item) {
+            this(tab, item.title, item.statusPill == null ? tab.title : item.statusPill,
+                    tab.title + " " + tab.sub, item.enabled && item.command == StageMenuPresentation.Command.EXTERNAL_DISPLAY);
+        }
+
+        boolean matches(String query) {
+            return (title + " " + summary + " " + keywords).toLowerCase(Locale.ROOT).contains(query);
+        }
 
         SearchEntry(Tab tab, String title, String summary, String keywords) {
+            this(tab, title, summary, keywords, false);
+        }
+
+        private SearchEntry(Tab tab, String title, String summary, String keywords, boolean opensExternal) {
             this.tab = tab;
             this.title = title;
-            this.summary = summary;
-            this.keywords = keywords;
+            this.opensExternal = opensExternal;
+            this.summary = opensExternal ? "鼠标速度 · 触控板 · 分辨率与刷新率" : summary;
+            this.keywords = opensExternal ? keywords + " 指针速度 鼠标灵敏度 系统直连" : keywords;
         }
     }
 
     /** Lightweight IME-capable settings search overlay (keeps full-screen Settings on HostModalSurface). */
     private static WorkbenchDialog showSearchDialog(Activity activity, List<StageSettingsSpec.Section> sections,
-                                                    Consumer<Tab> onSelectTab) {
+                                                    Runnable openExternal, Consumer<Tab> onSelectTab) {
         WorkbenchDialog search = new WorkbenchDialog(activity, "搜索工作台设置", null, 520).panelSurface();
         Context c = search.getContext();
 
@@ -526,7 +544,7 @@ final class StageMorePanel {
             String q = queryInput.getText() == null ? "" : queryInput.getText().toString().trim().toLowerCase(Locale.ROOT);
             List<SearchEntry> matched = new ArrayList<>();
             for (SearchEntry entry : index) {
-                if (q.isEmpty() || (entry.title + " " + entry.summary + " " + entry.keywords).toLowerCase(Locale.ROOT).contains(q)) {
+                if (q.isEmpty() || entry.matches(q)) {
                     matched.add(entry);
                 }
             }
@@ -542,7 +560,8 @@ final class StageMorePanel {
                 search.settingsRow(resultsCard, entry.tab.icon, entry.title, entry.summary,
                         entry.tab.shortTitle, false, true, i + 1 < matched.size(), false, () -> {
                             search.dismiss();
-                            onSelectTab.accept(entry.tab);
+                            if (entry.opensExternal) openExternal.run();
+                            else onSelectTab.accept(entry.tab);
                         });
             }
         };
@@ -571,7 +590,7 @@ final class StageMorePanel {
         list.add(new SearchEntry(Tab.TRANSFER, "暂存架与跨窗传输", "总开关 · 长按抓取图文 · 工作台分享联动",
                 "暂存架 长按 拖动 分享 跨窗 传输 双指 触发时长"));
         list.add(new SearchEntry(Tab.DISPLAY, "显示、外屏与功耗", "工作台方向 · 息屏策略 · 功耗悬浮 · 外接显示器",
-                "方向 横屏 竖屏 息屏 亮屏 功耗 温度 外屏 dpi 鼠标"));
+                "方向 横屏 竖屏 息屏 亮屏 功耗 温度 外屏 dpi"));
         list.add(new SearchEntry(Tab.INTERACTION, "交互、输入法与系统", "多指手势 · 输入法兼容 · 通知跳转 · 启动与连接",
                 "手势 快捷键 输入法 键盘 通知 分屏 窗口 启动 连接 诊断"));
         for (StageSettingsSpec.Section section : sections) {
@@ -585,9 +604,7 @@ final class StageMorePanel {
                     if (e.title.equals(item.title)) { exists = true; break; }
                 }
                 if (!exists) {
-                    list.add(new SearchEntry(itemTab, item.title,
-                            item.statusPill == null ? itemTab.title : item.statusPill,
-                            itemTab.title + " " + itemTab.sub));
+                    list.add(new SearchEntry(itemTab, item));
                 }
             }
         }

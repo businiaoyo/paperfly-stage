@@ -26,6 +26,7 @@ import java.util.regex.Pattern;
 
 /** Hosts real windows in the privileged helper process. */
 public class WorkbenchService extends IWorkbenchService.Stub {
+    static final String SYSTEM_POINTER_SPEED = "systemPointerSpeed";
     static final String LIVE_SURFACE_REFRESH = "liveSurfaceRefresh";
     private static final int OUTPUT_LIMIT = 65536;
     private static final int COMMAND_TIMEOUT_SECONDS = 8;
@@ -592,6 +593,7 @@ public class WorkbenchService extends IWorkbenchService.Stub {
             Bundle status=liveEngine.inputStatus();
             status.putInt(CanvasSize.SERVICE_MAX_EDGE,CanvasSize.UHD_EDGE);
             status.putBoolean(LIVE_SURFACE_REFRESH,true);
+            status.putBoolean(SYSTEM_POINTER_SPEED,ownerUid < 100000);
             return status;
         }finally{Binder.restoreCallingIdentity(identity);}
     }
@@ -831,6 +833,20 @@ public class WorkbenchService extends IWorkbenchService.Stub {
         try {
             return liveEngine.dispatchShareTarget(displayId, packageName, activityClass, userId,
                     action, mimeType, text, uris == null ? null : uris.clone());
+        } finally {
+            Binder.restoreCallingIdentity(identity);
+        }
+    }
+
+    @Override public boolean setSystemPointerSpeed(int speed, IBinder token) {
+        if (!ownsSession(token) || ownerUid >= 100000 || !liveEngine.canRequestExternalMode()
+                || speed != SystemPointerSpeed.clamp(speed)) return false;
+        // Don't hold the service monitor while waiting for SettingsProvider.
+        long identity = Binder.clearCallingIdentity();
+        try {
+            CommandResult result = runWithTimeout(2, "/system/bin/settings", "--user", "0",
+                    "put", "system", SystemPointerSpeed.KEY, Integer.toString(speed));
+            return result.exit == 0 && result.error == null;
         } finally {
             Binder.restoreCallingIdentity(identity);
         }

@@ -200,6 +200,15 @@ final class WorkbenchUi {
     }
     static void slider(Context c, LinearLayout box, String label, int initial, int min, int max,
                        int defaultValue, String suffix, IntConsumer onSelect) {
+        slider(c, box, label, initial, min, max, defaultValue, suffix, onSelect, false);
+    }
+
+    interface SliderState {
+        void show(Integer progress, boolean enabled);
+    }
+
+    static SliderState slider(Context c, LinearLayout box, String label, int initial, int min, int max,
+                              int defaultValue, String suffix, IntConsumer onSelect, boolean live) {
         LinearLayout row = new LinearLayout(c);
         row.setGravity(Gravity.CENTER_VERTICAL);
         row.addView(text(c, label, 15, INK), new LinearLayout.LayoutParams(0, -2, 1));
@@ -240,17 +249,26 @@ final class WorkbenchUi {
             @Override public void onProgressChanged(SeekBar s, int progress, boolean fromUser) {
                 value.setText(progress + suffix);
                 // Keyboard and accessibility adjustments have no touch release.
-                if (fromUser && !tracking) onSelect.accept(progress);
+                if (fromUser && (live || !tracking)) onSelect.accept(progress);
             }
             @Override public void onStopTrackingTouch(SeekBar s) {
                 tracking = false;
-                onSelect.accept(s.getProgress());
+                if (!live) onSelect.accept(s.getProgress());
             }
         });
         reset.setOnClickListener(v -> {
             bar.setProgress(defaultValue);
             onSelect.accept(defaultValue);
         });
+        return (progress, enabled) -> {
+            bar.setEnabled(enabled);
+            reset.setEnabled(enabled);
+            if (progress == null) value.setText("—");
+            else {
+                bar.setProgress(progress);
+                value.setText(progress + suffix);
+            }
+        };
     }
     static Button optionButton(Context c, String label, boolean active) {
         Button button = new Button(c);

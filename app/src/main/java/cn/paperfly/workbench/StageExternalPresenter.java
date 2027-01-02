@@ -208,6 +208,21 @@ final class StageExternalPresenter {
         });
     }
 
+    private IWorkbenchService pointerSpeedService;
+
+    void setPointerSpeedService(IWorkbenchService remote) {
+        pointerSpeedService = remote;
+    }
+
+    private SystemPointerSpeed systemPointerSpeed() {
+        IWorkbenchService remote = pointerSpeedService;
+        android.os.IBinder session = host.stageSession();
+        return new SystemPointerSpeed(worker, main::post,
+                () -> android.provider.Settings.System.getInt(activity.getContentResolver(), SystemPointerSpeed.KEY, 0),
+                remote == null || !remote.asBinder().isBinderAlive() ? null
+                        : speed -> remote.setSystemPointerSpeed(speed, session));
+    }
+
     private volatile int mouseGeneration;
     private boolean nativeMouse, outputStopped;
     private final int[] deckLocation = new int[2];
@@ -833,6 +848,7 @@ final class StageExternalPresenter {
                     }
 
                     @Override public boolean nativeMouse() { return nativeMouse; }
+                    @Override public SystemPointerSpeed pointerSpeed() { return systemPointerSpeed(); }
                     @Override public void onMouseSpeed(int percent) {
                         if (!prefs.mouseSpeed().select(percent)) {
                             host.notice("鼠标速度仅在本次使用时生效，未能保存");
