@@ -61,6 +61,20 @@ public final class RailScrollMotionTest {
         assertEquals(125, m.offset(), 0);
     }
 
+    @Test public void beginDropsReboundOnShortRailOrAwayFromPulledEdge() {
+        for (int sign : new int[]{-1, 1}) {
+            for (float max : new float[]{0, .5f, 600}) {
+                RailScrollMotion m = drag(sign > 0 ? 0 : 600, 600, sign * 80, 1);
+                assertTrue(m.release(0, UP));
+                assertTrue(sign * m.shift() > 0);
+                float current = max <= .5f ? (sign > 0 ? 0 : max) : 300;
+                m.begin(current, max, 1, UP + 10_000_000);
+                assertEquals(0, m.shift(), 0);
+                assertFalse(m.browsing());
+            }
+        }
+    }
+
     @Test public void bothEdgesResistThenReturnExactlyWithoutAddingRange() {
         for (int sign : new int[]{-1, 1}) {
             float edge = sign < 0 ? 0 : 600;

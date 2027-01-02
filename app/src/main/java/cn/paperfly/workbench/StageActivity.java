@@ -439,6 +439,7 @@ public final class StageActivity extends Activity {
             this::commitVerticalRailFrame);
     private final RailScrollMotion railScroll=new RailScrollMotion();
     private Choreographer.FrameCallback railFlight;
+    private boolean railFlightInterrupted;
     private final float[] railSample=new float[4];
     private float presentedRailShift;
     private TopRailHandle topRailHandle;
@@ -6497,11 +6498,10 @@ public final class StageActivity extends Activity {
     private int railEntries(){return layout().railEntries();}
     private void clampRail(){
         float max=layout().clampOffset(Float.MAX_VALUE);
-        boolean stoppedFlight=railScroll.running();
-        if(stoppedFlight)stopRailFlight();
+        if(railScroll.running())stopRailFlight();
         railScroll.syncBounds(max);
         railOffset=layout().clampOffset(railOffset);
-        if(stoppedFlight)syncRailAfterFlight();
+        if(!trackingRail)finishInterruptedRailFlight();
     }
     private void scrollRailTo(float offset){
         float next=layout().clampOffset(offset);
@@ -6738,8 +6738,10 @@ public final class StageActivity extends Activity {
         startAnimation();
     }
     private void startAnimation(){
-        if(animating||ending)return;
-        if(railScroll.running()){stopRailFlight();railScroll.cancel();}
+        if(ending)return;
+        if(railScroll.running()||railShifted())cancelRailScroll();
+        else if(!trackingRail)finishInterruptedRailFlight();
+        if(animating)return;
         // Subsequent frames have already checked the mirrors in applyFrame().
         if(lastFrameNanos==0)retainStationaryPrimaryMirrors();
         portraitHint.hide();
@@ -7367,6 +7369,7 @@ public final class StageActivity extends Activity {
     }
     private void beginRailDrag(boolean direct,boolean longPressHaptic){
         if(!trackingRail||touchedSide==null||railDragArmed)return;
+        if(!horizontalRail()&&!oneStepMode()&&(railScroll.browsing()||railShifted()))cancelRailScroll();
         clearRailSplitPreview();
         railDragArmed=true;railDragDirect=direct;main.removeCallbacks(armRailDrag);
         railReorderSlot=!direct&&railReorderEnabled()?slots.slotOf(touchedSide.id):-1;
@@ -7642,7 +7645,10 @@ public final class StageActivity extends Activity {
         railScrollFrame.move(nextOffset);
     }
     private void stopRailFlight(){
-        if(railFlight!=null)Choreographer.getInstance().removeFrameCallback(railFlight);
+        if(railFlight==null)return;
+        // DOWN freezes the pose. Keep the removed callback's work until touch ends or a new flight takes over.
+        railFlightInterrupted=true;
+        Choreographer.getInstance().removeFrameCallback(railFlight);
         railFlight=null;
     }
     private boolean railShifted(){return railScroll.shift()!=0||presentedRailShift!=0;}
@@ -7650,13 +7656,19 @@ public final class StageActivity extends Activity {
         syncHostRefreshRate(false);
         if(!ending)syncRailActivity();
     }
+    private void finishRailFlight(){
+        railFlightInterrupted=false;
+        saveState();syncRailAfterFlight();syncDisplayMirrors();
+    }
+    private void finishInterruptedRailFlight(){
+        if(railFlightInterrupted)finishRailFlight();
+    }
     private void cancelRailScroll(){
-        boolean stoppedFlight=railFlight!=null;
         stopRailFlight();
         boolean shifted=railShifted();
         railScroll.cancel();
         if(shifted&&!ending)applyFrame();
-        if(stoppedFlight)syncRailAfterFlight();
+        if(!trackingRail)finishInterruptedRailFlight();
     }
     private void interruptRailScroll(){
         if(railScroll.browsing()||(trackingRail&&!railDragArmed&&!railMenuHolding
@@ -7664,15 +7676,17 @@ public final class StageActivity extends Activity {
             trackingRail=false;touchedSide=null;touchedAddCard=false;main.removeCallbacks(armRailDrag);
         }
         cancelRailScroll();
+        finishInterruptedRailFlight();
     }
     private void releaseRailScroll(float velocity){
         if(animating){cancelRailScroll();return;}
         railScroll.syncBounds(layout().clampOffset(Float.MAX_VALUE));
         if(!railScroll.release(velocity,System.nanoTime())){
             if(presentedRailShift!=0)applyFrame();
-            saveState();syncDisplayMirrors();syncRailAfterFlight();return;
+            finishRailFlight();return;
         }
         // Do not drive the layout springs or hide the primary split divider for a rail-only fling.
+        railFlightInterrupted=false;
         railFlight=new Choreographer.FrameCallback(){
             @Override public void doFrame(long time){
                 if(railFlight!=this)return;
@@ -7685,7 +7699,7 @@ public final class StageActivity extends Activity {
                 }
                 if(changed)applyFrame();
                 if(railScroll.running())Choreographer.getInstance().postFrameCallback(this);
-                else{railFlight=null;saveState();syncRailAfterFlight();syncDisplayMirrors();}
+                else{railFlight=null;finishRailFlight();}
             }
         };
         syncHostRefreshRate(false);
@@ -7863,6 +7877,7 @@ public final class StageActivity extends Activity {
             railDismissReady=false;
             if(railMenuHolding){
                 railMenuHolding=false;trackingRail=false;touchedSide=null;touchedAddCard=false;
+                finishInterruptedRailFlight();
                 if(action==MotionEvent.ACTION_CANCEL&&railRadialMenu!=null)railRadialMenu.dismissImmediate();
                 return true;
             }
@@ -7872,6 +7887,7 @@ public final class StageActivity extends Activity {
                 clearRailSplitPreview();
                 AppWindow dragged=touchedSide;boolean direct=railDragDirect;boolean reordered=railReordering;boolean reorderChanged=railReorderChanged;
                 railDragArmed=false;railDragDirect=false;railReordering=false;railReorderChanged=false;railReorderSlot=-1;trackingRail=false;touchedSide=null;touchedAddCard=false;
+                finishInterruptedRailFlight();
                 if(reordered){
                     if(dragged!=null)for(AppWindow member:cardMembers(dragged)){member.sweep.target(0);member.sweepY.target(0);}
                     arrange(true);
@@ -7915,7 +7931,7 @@ public final class StageActivity extends Activity {
                 // A card already committed to dismissal still needs its exit spring and removal.
                 for(AppWindow w:windows)if(w.closing){cancelRailScroll();startAnimation();return true;}
                 if(action==MotionEvent.ACTION_UP)releaseRailScroll(releaseVelocity);
-                else{cancelRailScroll();saveState();}
+                else{boolean interrupted=railFlightInterrupted;cancelRailScroll();if(!interrupted)saveState();}
                 adaptFullscreenPrimary();return true;
             }
             if(!oneStep&&!horizontalRailMode&&railShifted()){
@@ -7924,7 +7940,7 @@ public final class StageActivity extends Activity {
                     adaptFullscreenPrimary();return true;
                 }
                 cancelRailScroll();
-            }
+            }else finishInterruptedRailFlight();
             if(chosen!=null){
                 boolean outward=horizontalRailMode?railGesture.outwardVertical():railGesture.outward(railRightSide);
                 boolean dismiss=action==MotionEvent.ACTION_UP&&outward&&(horizontalRailMode
