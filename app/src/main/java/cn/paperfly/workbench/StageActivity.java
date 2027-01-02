@@ -2,6 +2,7 @@ package cn.paperfly.workbench;
 
 import cn.paperfly.workbench.external.ExternalDisplayPolicy;
 import cn.paperfly.workbench.model.OpenCanvasPair;
+import cn.paperfly.workbench.model.SnapTemplate;
 import cn.paperfly.workbench.model.WindowPreferences.ScreenOrientation;
 
 import android.app.Activity;
@@ -315,6 +316,15 @@ public final class StageActivity extends Activity {
     private final StageControlHit controlHit=this::hitsControl;
     private AppPanel appPanel;
     private android.app.Dialog activeDialog,memoryDialog,stageMenuDialog,spatialWindowMenu,desktopWindowMenu,windowActionMenu;
+    private DesktopSnapOverlay desktopSnapOverlay;
+    /** The layout picker and Snap Assist share one non-modal overlay; see the
+     *  snap surface state machine near dismissSnapOverlay(). */
+    private SnapSurface snapSurface=SnapSurface.IDLE;
+
+    /** Single owner of the transient snap surface. PICKER covers all layout
+     *  selection surfaces (top bar, grid, newcomer vacancy choice); ASSIST is
+     *  only for filling a vacancy after a window has landed in a locked template. */
+    private enum SnapSurface { IDLE, PICKER, ASSIST }
     private LocalAppDpiPreferences localAppDpiPreferences;
     private int dialogNavGeneration;
     private Runnable backgroundPickReturn;
@@ -431,6 +441,7 @@ public final class StageActivity extends Activity {
     private ExecutorService powerSampler;
     private int powerSampleGeneration;
     private boolean powerSampling,powerOverlayEnabled;
+    private boolean desktopSnapPickerEnabled=true,desktopSnapEdgeZonesEnabled=true;
     private PowerOverlayView powerOverlay;
     private RailGesture railGesture;
     private final RailScrollFrame railScrollFrame=new RailScrollFrame(
@@ -1151,6 +1162,16 @@ public final class StageActivity extends Activity {
                 showWorkbenchDialog(desktopWindowMenu);
                 desktopController.setWindowMenuOpen(true);
             }
+            public boolean snapLayoutPicker(DesktopSession.Window target,float anchorRight,
+                    float anchorBottom,boolean horizontal){
+                showSnapLayoutPicker(target,anchorRight,anchorBottom,horizontal);
+                return snapSurfaceBusy();
+            }
+            public boolean snapPickerShowing(){return snapSurfaceBusy();}
+            public boolean snapPickerEnabled(){return desktop.pickerEnabled();}
+            public void snapTopBar(boolean visible){showSnapTopBar(visible);}
+            public void dismissSnapOverlay(){StageActivity.this.dismissSnapOverlay();}
+            public void snapped(DesktopSession.Window target){showSnapAssist(target);}
             public void taskbarSelect(String id){
                 if(!desktopMode()||ending||paused||switchingDefinition)return;
                 AppWindow w=byWindowId(id);
@@ -1220,6 +1241,10 @@ public final class StageActivity extends Activity {
             public void onVeilSettled(){if(desktopMode()&&!ending)syncDisplayMirrors();}
         });
         registerModeController(desktopController);
+        desktopSnapOverlay=new DesktopSnapOverlay(scene.getContext(),()->{
+            if(desktopController!=null)desktopController.resetSnapTopBar();
+        });
+        scene.addView(desktopSnapOverlay,new FrameLayout.LayoutParams(-1,-1));
         parallelEdgeGesture=new ParallelEdgeGesture(scene,()->setFloatingControlsVisible(true),this::previewParallelEdge);
         scene.setOnApplyWindowInsetsListener((v,insets)->{
             hostImeBottom=WindowCompat.isImeVisible(insets)?WindowCompat.imeInsets(insets).bottom:0;
@@ -1239,6 +1264,9 @@ public final class StageActivity extends Activity {
             return insets;
         });
         scene.setOnTouchListener((v,e)->{
+            // Outside-tap dismissal lives solely in DesktopSnapOverlay.onTouchEvent,
+            // which also ignores tail-end DOWNs of the gesture that opened Snap Assist.
+            // A second check here used to kill the assist within ~50ms of showing.
             if(floatingControlsMode()||railHidden()||oneStepMode())return false;
             AppWindow fallback=null;
             if(e.getActionMasked()==MotionEvent.ACTION_DOWN){
@@ -5089,7 +5117,29 @@ public final class StageActivity extends Activity {
     private DesktopSession.Window desktopWindow(AppWindow w){
         DesktopSession.Window existing=desktop.get(w.windowId);
         if(existing!=null)return existing;
-        return desktop.add(w.windowId,w.preferenceKey==null?null:windowPreferences.desktopRatios.get(w.preferenceKey));
+        DesktopSession.Window window=desktop.add(w.windowId,w.preferenceKey==null?null:windowPreferences.desktopRatios.get(w.preferenceKey));
+        // When snap layouts are already in use, greet a newly opened app with the
+        // centered picker — template ordering prefers slot counts matching the
+        // live window count, so a 4th app surfaces quadrant layouts first.
+        boolean anySnapped=false;
+        for(DesktopSession.Window dw:desktop.snapshot()){
+            DesktopSession.Snap s=desktop.snapped(dw);
+            // A merely maximized window is not a template layout: only a real
+            // template snap should greet the next opened app with the picker.
+            if(!dw.minimized&&s!=DesktopSession.Snap.NONE&&s!=DesktopSession.Snap.FULL){
+                anySnapped=true;break;
+            }
+        }
+        if(anySnapped&&desktopSnapPickerEnabled&&desktopSnapOverlay!=null&&!ending) {
+            scene.postDelayed(()->{
+                boolean gate=desktopMode()&&!ending&&!paused&&!switchingDefinition
+                        &&scene.getWidth()>0&&scene.getHeight()>0
+                        &&desktop.get(w.windowId)==window&&!window.minimized
+                        &&!snapSurfaceBusy();
+                if(gate)showSnapLayoutPicker(window,0,0,true);
+            },500);
+        }
+        return window;
     }
     private void rememberDesktopRatio(AppWindow w,DesktopSession.Window window){
         if(w.preferenceKey!=null)updateWindowPreferences(windowPreferences.withRatio(w.preferenceKey,window.ratio()));
@@ -5099,12 +5149,23 @@ public final class StageActivity extends Activity {
         windowPreferences=next;
         saveMenuPreferences();
     }
+    private int lastViewportW=-1,lastViewportH=-1;
     private void updateDesktopViewport(){
-        desktop.viewport(scene.getWidth(),scene.getHeight()-desktopBottomInset,stageDensity(),
+        int vw=scene.getWidth(),vh=scene.getHeight()-desktopBottomInset;
+        desktop.viewport(vw,vh,stageDensity(),
                 externalDesktopFullscreen&&externalStageActive(),
                 windowPreferences.enabled(Option.AUTO_HIDE_TASKBAR),
                 windowPreferences.enabled(Option.COMPACT_DESKTOP_TITLE),
                 windowPreferences.taskbarHeight);
+        // Rotation (or a fold/unfold) invalidates the transient overlay's geometry
+        // — a picker computed against the old orientation would land off-center or
+        // off-screen, so drop it and let the next gesture re-show it. Only a WIDTH
+        // change counts: the height also moves when the taskbar shows/hides after a
+        // snap commit, and that async inset change must not kill a freshly shown
+        // snap-assist panel.
+        if(vw!=lastViewportW&&lastViewportW>=0&&snapSurfaceBusy())
+            dismissSnapOverlay();
+        lastViewportW=vw;lastViewportH=vh;
     }
     private void syncDesktopWindows(){
         updateDesktopViewport();
@@ -5391,7 +5452,36 @@ public final class StageActivity extends Activity {
         menu.row(WorkbenchIcon.Kind.REFRESH,"重载画面","按当前窗口大小重新适配，保留布局",false,false,this::reloadDesktop);
         menu.row(WorkbenchIcon.Kind.APPEARANCE,"桌面设置","任务栏、图标与标题栏",true,false,
                 ()->showDesktopAppearance(new StageMenuNavigator.Parent("排列窗口",()->showDesktopSettings(parent))));
+        LinearLayout snapGroup=menu.settingsGroup("贴靠功能",desktopResolutionTag());
+        boolean snapEntry=desktop.snapEntryEnabled();
+        WorkbenchUi.section(snapGroup,snapEntry
+                ?"四向贴靠、三分屏与布局选择器按当前屏幕分辨率动态计算，非固定尺寸"
+                :"当前工作区放不下两个可读窗口，已自动禁用贴靠功能（旋转至横屏或连接外接屏后恢复）");
+        menu.switchRowLive(snapGroup,WorkbenchIcon.Kind.LAYOUT_GRID,"布局选择器",
+                snapEntry?"把窗口拖到顶部居中显示布局条，最大化键长按显示九宫格"
+                        :"当前工作区宽度不足，暂不可用",
+                desktopSnapPickerEnabled,snapEntry,true,null,null,this::setDesktopSnapPickerEnabled);
+        menu.switchRowLive(snapGroup,WorkbenchIcon.Kind.SPLIT,"三分屏 / 四象限",
+                snapEntry?"拖到顶边或左右边触发边缘贴靠"
+                        :"当前工作区宽度不足，暂不可用",
+                desktopSnapEdgeZonesEnabled,snapEntry,true,null,null,this::setDesktopSnapEdgeZonesEnabled);
         showWorkbenchDialog(menu);
+    }
+    private String desktopResolutionTag(){
+        return scene!=null&&scene.getWidth()>0&&scene.getHeight()>0
+                ? "当前屏幕 "+scene.getWidth()+" × "+scene.getHeight()
+                : "PC 桌面模式";
+    }
+    private void setDesktopSnapPickerEnabled(boolean enabled){
+        desktopSnapPickerEnabled=enabled;
+        desktop.pickerEnabled(enabled);
+        getSharedPreferences("workspace",MODE_PRIVATE).edit().putBoolean(DesktopSnapPreferences.PICKER_KEY,enabled).apply();
+        if(!enabled)dismissSnapOverlay();
+    }
+    private void setDesktopSnapEdgeZonesEnabled(boolean enabled){
+        desktopSnapEdgeZonesEnabled=enabled;
+        desktop.edgeSnapEnabled(enabled);
+        getSharedPreferences("workspace",MODE_PRIVATE).edit().putBoolean(DesktopSnapPreferences.EDGE_ZONES_KEY,enabled).apply();
     }
     private void probeDesktopRefresh(IWorkbenchService remote,AppWindow only){
         if(refreshProbeRunning)return;
@@ -14108,6 +14198,7 @@ public final class StageActivity extends Activity {
     private void showWorkbenchDialog(android.app.Dialog dialog,boolean preferLocalPhone){
         cancelTapRecovery();
         desktopMouse.exit();
+        if(desktopSnapOverlay!=null)desktopSnapOverlay.dismiss();
         if(externalAppPicker()!=null)appPanel.dismiss();
         if(splitDivider!=null)splitDivider.cancel();
         portraitHint.hide();
@@ -16328,6 +16419,11 @@ public final class StageActivity extends Activity {
         rotationController.setScreenOrientation(extended?ScreenOrientation.AUTO:windowPreferences.screenOrientation,false);
     }
     private void applyLoadedMenuPreferences(MenuPreferences preferences){
+        android.content.SharedPreferences prefs=getSharedPreferences("workspace",MODE_PRIVATE);
+        desktopSnapPickerEnabled=prefs.getBoolean(DesktopSnapPreferences.PICKER_KEY,true);
+        desktopSnapEdgeZonesEnabled=prefs.getBoolean(DesktopSnapPreferences.EDGE_ZONES_KEY,true);
+        desktop.edgeSnapEnabled(desktopSnapEdgeZonesEnabled);
+        desktop.pickerEnabled(desktopSnapPickerEnabled);
         lastQueuedMenuPreferences=preferences;
         windowPreferences=preferences.windows;
         syncScreenOrientation();
@@ -17519,6 +17615,176 @@ public final class StageActivity extends Activity {
         if(board!=null)board.setDisplayDensity(stageDensity());
         if(ribbon!=null)ribbon.setDisplayDensity(d);
         if(canvasController!=null)canvasController.setDisplayDensity(d);
+    }
+    private boolean desktopSnapValidFor(DesktopSession.Window target){
+        return desktopMode()&&!ending&&!paused&&!switchingDefinition&&activeDialog==null
+                &&target!=null&&!target.minimized&&desktop.get(target.id)==target
+                &&byWindowId(target.id)!=null;
+    }
+    /** State machine for the shared snap overlay: one owner at a time, explicit
+     *  claim before showing, explicit release on dismissal. No caller writes the
+     *  state directly, so picker and assist cannot replace each other silently. */
+    private boolean snapSurfaceBusy(){
+        return snapSurface!=SnapSurface.IDLE&&desktopSnapOverlay!=null&&desktopSnapOverlay.isShowing();
+    }
+    private boolean assistSurfaceActive(){
+        return snapSurface==SnapSurface.ASSIST&&snapSurfaceBusy();
+    }
+    private boolean beginSnapSurface(SnapSurface role){
+        if(role==SnapSurface.IDLE)return false;
+        // Close any previous surface explicitly so a follow-up picker/assist
+        // never depends on its caller having dismissed the old panel first.
+        dismissSnapOverlay();
+        snapSurface=role;
+        return true;
+    }
+    private void dismissSnapOverlay(){
+        snapSurface=SnapSurface.IDLE;
+        if(desktopSnapOverlay!=null)desktopSnapOverlay.dismiss();
+    }
+    /** A fixed-portrait app keeps a tall virtual display even inside a wide
+     *  landscape slot, so flat quadrants leave blank margins on both sides.
+     *  Recommend its tallest usable slots first without hiding other templates. */
+    private boolean fixedPortraitFor(AppWindow w){
+        if(w==null)return false;
+        float[] work=desktop.slotBounds(cn.paperfly.workbench.model.SnapTemplate.FULL);
+        if(work[2]-work[0]<=work[3]-work[1])return false;
+        AppCapabilitySignals sig=w.capabilitySignals;
+        if(sig==null&&metadataReader!=null)sig=metadataReader.read(w.component,w.userId);
+        if(sig==null||!sig.fixedPortrait())return false;
+        return AppOrientationPolicy.isEffectiveFixedPortrait(true,w.requestedOrientation);
+    }
+    private void showSnapLayoutPicker(DesktopSession.Window target,float anchorRight,
+            float anchorBottom,boolean horizontal){
+        if(!desktop.pickerEnabled()||desktopSnapOverlay==null||target==null||!desktopMode()
+                ||ending||paused||switchingDefinition
+                ||target.minimized||desktop.get(target.id)!=target){
+            return;
+        }
+        AppWindow w=byWindowId(target.id);
+        if(w==null||w.removed||w.closing){
+            return;
+        }
+        if(desktop.front()!=target)StageActivity.this.select(w);
+        if(!beginSnapSurface(SnapSurface.PICKER))return;
+        boolean preferVertical=fixedPortraitFor(w);
+        DesktopSnapLayoutPicker.show(desktopSnapOverlay,desktop,target,anchorRight,anchorBottom,horizontal,
+                preferVertical,(template,slot)->{
+            if(!desktopSnapValidFor(target)){dismissSnapOverlay();return;}
+            DesktopSession.Snap snap=DesktopSnapLayoutPicker.snapFor(slot);
+            if(snap==DesktopSession.Snap.NONE||!desktop.slotFits(slot)){dismissSnapOverlay();return;}
+            // Tapping a hatched slot swaps its occupant out to a free window
+            // instead of stacking two windows on the same region.
+            DesktopSession.Window displaced=desktop.occupantOf(slot,target);
+            // Commit the incoming snap first: if snapTo rejects the target, the
+            // displaced window must stay in its original slot.
+            if(desktop.snapTo(target,snap,template)){
+                if(displaced!=null)desktop.releaseForReplacement(displaced);
+                // Picker picks must go through the same form-memory path as drags.
+                rememberDesktopRatio(w,target);
+                if(displaced!=null){
+                    AppWindow displacedApp=byWindowId(displaced.id);
+                    if(displacedApp!=null)rememberDesktopRatio(displacedApp,displaced);
+                    commitDesktopChange(displaced.id,true);
+                }
+                commitDesktopChange(target.id,true);
+                dismissSnapOverlay();
+                showSnapAssist(target);
+            }else dismissSnapOverlay();
+        });
+    }
+    private void showSnapTopBar(boolean visible){
+        if(!visible){
+            // The drag-end state change races with snap-assist: the assist panel lives
+            // on the same overlay, so a top-bar teardown must not kill it mid-show.
+            if(!assistSurfaceActive())
+                dismissSnapOverlay();
+            return;
+        }
+        if(desktopSnapOverlay==null||snapSurfaceBusy()
+                ||!desktopMode()||ending||paused||switchingDefinition)return;
+        DesktopSession.Window target=desktop.front();
+        if(!desktopSnapValidFor(target))return;
+        showSnapLayoutPicker(target,0,0,true);
+    }
+    private ArrayList<DesktopSnapAssist.Candidate> snapAssistCandidates(DesktopSession.Window target){
+        ArrayList<DesktopSnapAssist.Candidate> out=new ArrayList<>();
+        for(AppWindow w:windows){
+            DesktopSession.Window peer=desktop.get(w.windowId);
+            if(w.removed||w.closing||!DesktopSnapAssist.assistCandidate(desktop,peer,target))continue;
+            out.add(new DesktopSnapAssist.Candidate(w.windowId,w.name,w.badge.icon.getDrawable()));
+        }
+        // Most-obscured floating window first: the one the layout covered is the
+        // one the user most likely wants to place next.
+        out.sort((x,y)->Float.compare(
+                DesktopSnapAssist.occlusionRatio(desktop,desktop.get(y.id),target),
+                DesktopSnapAssist.occlusionRatio(desktop,desktop.get(x.id),target)));
+        return out;
+    }
+    private boolean showSnapAssist(DesktopSession.Window target){
+        if(!desktop.snapEntryEnabled()||desktopSnapOverlay==null||!desktopSnapValidFor(target))return false;
+        ArrayList<DesktopSnapAssist.Candidate> candidates=snapAssistCandidates(target);
+        ArrayList<DesktopSnapAssist.Vacancy> vacs=DesktopSnapAssist.vacancies(desktop,target);
+        if(candidates.isEmpty())return false;
+        if(vacs.isEmpty())return showObscuredReplacement(target,candidates);
+        if(!beginSnapSurface(SnapSurface.ASSIST))return false;
+        DesktopSnapAssist.show(desktopSnapOverlay,desktop,target,candidates,candidate->{
+            if(!desktopSnapValidFor(target))return;
+            ArrayList<DesktopSnapAssist.Vacancy> vacancies=DesktopSnapAssist.vacancies(desktop,target);
+            if(vacancies.isEmpty())return;
+            DesktopSnapAssist.Vacancy vacancy=vacancies.get(0);
+            DesktopSession.Snap snap=DesktopSnapLayoutPicker.snapFor(vacancy.slot);
+            DesktopSession.Window peer=desktop.get(candidate.id);
+            if(peer==null||snap==DesktopSession.Snap.NONE)return;
+            // Keep the picked template: the next vacancy round must reuse the
+            // same template instead of re-guessing and re-recommending filled slots.
+            if(desktop.snapTo(peer,snap,SnapTemplate.byId(vacancy.templateId))){
+                AppWindow peerApp=byWindowId(peer.id);
+                if(peerApp!=null) rememberDesktopRatio(peerApp,peer);
+                commitDesktopChange(peer.id,true);
+                showSnapAssist(target);
+            }else{
+                android.widget.Toast.makeText(this,"该位置空间不足，无法填入",
+                        android.widget.Toast.LENGTH_SHORT).show();
+            }
+        },this::dismissSnapOverlay);
+        return true;
+    }
+    /** Full locked template: still offer the floating window that the layout
+     *  covered, letting the user pick a replacement slot or keep it floating. */
+    private boolean showObscuredReplacement(DesktopSession.Window target,
+                                            ArrayList<DesktopSnapAssist.Candidate> candidates){
+        ArrayList<DesktopSnapAssist.Candidate> obscured=new ArrayList<>();
+        for(DesktopSnapAssist.Candidate c:candidates){
+            if(DesktopSnapAssist.obscured(desktop,desktop.get(c.id),target))obscured.add(c);
+        }
+        if(obscured.isEmpty())return false;
+        if(!beginSnapSurface(SnapSurface.ASSIST))return false;
+        DesktopSnapAssist.Candidate first=obscured.get(0);
+        DesktopSnapAssist.showReplacement(desktopSnapOverlay,desktop,target,first,slot->{
+            if(!desktopSnapValidFor(target))return;
+            DesktopSession.Window peer=desktop.get(first.id);
+            SnapTemplate.Template tpl=desktop.lastSnapTemplate();
+            if(peer==null||tpl==null||!desktop.slotFits(slot))return;
+            DesktopSession.Window displaced=desktop.occupantOf(slot,peer);
+            // Same ordering as the picker: a rejected snap must not strand the
+            // displaced window in free geometry with a committed state change.
+            if(desktop.snapTo(peer,DesktopSnapLayoutPicker.snapFor(slot),tpl)){
+                if(displaced!=null){
+                    desktop.releaseForReplacement(displaced);
+                    AppWindow displacedApp=byWindowId(displaced.id);
+                    if(displacedApp!=null)rememberDesktopRatio(displacedApp,displaced);
+                    commitDesktopChange(displaced.id,true);
+                }
+                AppWindow peerApp=byWindowId(peer.id);
+                if(peerApp!=null)rememberDesktopRatio(peerApp,peer);
+                commitDesktopChange(peer.id,true);
+            }else{
+                android.widget.Toast.makeText(this,"该位置空间不足，无法填入",
+                        android.widget.Toast.LENGTH_SHORT).show();
+            }
+        },this::dismissSnapOverlay);
+        return true;
     }
     private boolean handleDesktopShortcut(KeyEvent e){
         if(!e.isAltPressed())return false;

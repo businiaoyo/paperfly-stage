@@ -615,9 +615,10 @@ public final class DesktopSessionTest {
         assertFalse(a.maximized());
         assertTrue(desk.fillsWorkArea(a));
         assertTrue(desk.showsTaskbar());
-        assertEquals(1280 - WindowPreferences.DEFAULT.taskbarHeight.dp * 2.5f, a.top + a.height, .01f);
+        // v2.4.0 fallback fills the whole viewport; taskbar and title bar overlay on demand.
+        assertEquals(1280, a.top + a.height, .01f);
         assertEquals(0, a.left, .01f);
-        assertEquals(desk.titleHeight(), a.top, .01f);
+        assertEquals(0, a.top, .01f);
         assertEquals(800, a.width, .01f);
 
         // Rotate back to wide landscape: original right-half snap is restored.
@@ -759,16 +760,17 @@ public final class DesktopSessionTest {
     @Test public void heightRespectsDensityShortScreenAndExternalFullscreen() {
         assertTrue(desk.snap(a, DesktopSession.Snap.RIGHT));
         desk.viewport(800, 1280, 2.625f, false, true, TaskbarHeight.COMPACT);
-        assertEquals(1280 - Math.round(48 * 2.625f), a.top + a.height, .01f);
+        // The half slot no longer fits at this density; fallback fills the whole viewport.
+        assertEquals(1280, a.top + a.height, .01f);
         desk.viewport(800, 1280, 2.625f, true, true, TaskbarHeight.TALL);
         assertFalse(desk.showsTaskbar());
         assertEquals(1280, a.top + a.height, .01f);
         desk.viewport(800, 1280, 2.625f, false, true, TaskbarHeight.TALL);
         assertTrue(desk.showsTaskbar());
-        assertEquals(1280 - Math.round(72 * 2.625f), a.top + a.height, .01f);
+        assertEquals(1280, a.top + a.height, .01f);
         desk.viewport(1280, 600, 2.5f, false, true, TaskbarHeight.TALL);
         assertTrue(a.height > 0);
-        assertTrue(a.top + a.height <= 600 - 72 * 2.5f);
+        assertTrue(a.top + a.height <= 600);
     }
 
     @Test public void restoringTaskbarOnlyLiftsWindowsPreviouslyInsideTheScreen() {
@@ -857,5 +859,537 @@ public final class DesktopSessionTest {
         assertTrue(desk.showsTaskbar());
         assertFalse(desk.allowsAutoHideTaskbar());
         assertEquals(844 - WindowPreferences.TaskbarHeight.STANDARD.dp - 6, snapped.top + snapped.height, 1f);
+    }
+
+    @Test public void cornerDragPreviewsAndCommitsTheExactSnappedSlot() {
+        StageLayout.Bounds original = a.content();
+        desk.begin(a, false, 200, 100);
+        desk.drag(5, 100);
+        assertEquals(DesktopSession.Snap.QUAD_TL, desk.preview());
+        assertEquals(6, desk.previewLeft(), .01f);
+        assertEquals(6, desk.previewTop(), .01f);
+        assertEquals(636, desk.previewRight(), .01f);
+        assertEquals(388, desk.previewBottom(), .01f);
+        desk.commit(5, 100);
+        assertEquals(DesktopSession.Snap.QUAD_TL, desk.snapped(a));
+        assertEquals(6, a.left, .01f);
+        assertEquals(42, a.top, .01f);
+        assertEquals(630, a.width, .01f);
+        assertEquals(346, a.height, .01f);
+        assertFalse(desk.fillsWorkArea(a));
+
+        // Dragging off the edge restores the free size saved before snapping.
+        desk.begin(a, false, a.left + 30, a.top - 20);
+        desk.commit(400, 300);
+        assertEquals(DesktopSession.Snap.NONE, desk.snapped(a));
+        assertEquals(original.width(), a.width, 1);
+        assertEquals(original.height(), a.height, 1);
+    }
+
+    @Test public void bottomRightCornerAndNarrowScreenFallback() {
+        desk.begin(a, false, 200, 100);
+        desk.drag(1275, 840);
+        assertEquals(DesktopSession.Snap.QUAD_BR, desk.preview());
+        assertEquals(644, desk.previewLeft(), .01f);
+        assertEquals(396, desk.previewTop(), .01f);
+        assertEquals(1274, desk.previewRight(), .01f);
+        assertEquals(778, desk.previewBottom(), .01f);
+        desk.commit(1275, 840);
+        assertEquals(644, a.left, .01f);
+        assertEquals(432, a.top, .01f);
+
+        desk.viewport(800, 1280, 2.5f);
+        assertTrue(desk.fillsWorkArea(a));
+        assertEquals(0, a.left, .01f);
+        assertEquals(800, a.width, .01f);
+        desk.viewport(1280, 844, 1);
+        assertEquals(644, a.left, .01f);
+    }
+
+    @Test public void thirdsAndQuarterTemplatesProjectAndReprojectAcrossRotation() {
+        assertTrue(desk.snapTo(a, DesktopSession.Snap.THIRD_MID));
+        assertEquals(DesktopSession.Snap.THIRD_MID, desk.snapped(a));
+        assertTrue(a.left > 400 && a.left < 450);
+        assertTrue(a.width > 400 && a.width < 430);
+        desk.viewport(844, 1280, 1);
+        assertTrue(a.left > 270 && a.left < 300);
+        assertTrue(a.width > 260 && a.width < 280);
+        desk.viewport(1280, 844, 1);
+
+        assertTrue(desk.snapTo(b, DesktopSession.Snap.HALF_MID));
+        assertTrue(b.left > 300 && b.left < 340);
+        assertTrue(b.width > 600 && b.width < 640);
+        assertEquals(DesktopSession.Snap.HALF_MID, desk.snapped(b));
+
+        assertFalse(desk.snapTo(c, DesktopSession.Snap.NONE));
+        desk.viewport(800, 600, 2.5f);
+        assertFalse(desk.snapTo(c, DesktopSession.Snap.QUAD_TL));
+        assertFalse(desk.snapTo(c, DesktopSession.Snap.THIRD_MID));
+    }
+
+    @Test public void templateTableIsTheSingleSourceForEnumSlotsAndAssistGroups() {
+        assertEquals(9, cn.paperfly.workbench.model.SnapTemplate.TEMPLATES.length);
+        for (cn.paperfly.workbench.model.SnapTemplate.Template t
+                : cn.paperfly.workbench.model.SnapTemplate.TEMPLATES) {
+            assertEquals(t.id, t.slots.length, t.assistGroups.length);
+            for (cn.paperfly.workbench.model.SnapTemplate.Slot slot : t.slots) {
+                boolean indexed = false;
+                for (DesktopSession.Snap snap : DesktopSession.Snap.values()) {
+                    if (snap.slot == slot) { indexed = true; break; }
+                }
+                assertTrue("Missing Snap index for " + slot.id, indexed);
+            }
+        }
+        // Three equal columns: each column gets its own candidate strip when vacant.
+        cn.paperfly.workbench.model.SnapTemplate.Template thirds =
+                cn.paperfly.workbench.model.SnapTemplate.TEMPLATES[3];
+        assertEquals("thirds", thirds.id);
+        assertEquals(0, thirds.assistGroups[0]);
+        assertEquals(1, thirds.assistGroups[1]);
+        assertEquals(2, thirds.assistGroups[2]);
+    }
+
+    @Test public void topEdgeThirdsAndFullAndSideEdgeQuadrantsResolveFromTemplate() {
+        // Top edge: left third, center full, right third.
+        desk.begin(a, false, 300, 200);
+        desk.drag(100, 5);
+        assertEquals(DesktopSession.Snap.THIRD_LEFT, desk.preview());
+        desk.commit(100, 5);
+        assertEquals(DesktopSession.Snap.THIRD_LEFT, desk.snapped(a));
+        assertTrue(a.left < 10 && a.width > 400 && a.width < 430);
+
+        desk.begin(a, false, a.left + 20, a.top - 20);
+        desk.drag(640, 5);
+        assertEquals(DesktopSession.Snap.FULL, desk.preview());
+        desk.commit(640, 5);
+        assertEquals(DesktopSession.Snap.FULL, desk.snapped(a));
+
+        desk.begin(b, false, 400, 200);
+        desk.drag(1180, 5);
+        assertEquals(DesktopSession.Snap.THIRD_RIGHT, desk.preview());
+        desk.commit(1180, 5);
+        assertEquals(DesktopSession.Snap.THIRD_RIGHT, desk.snapped(b));
+
+        // Side edge upper/lower thirds resolve to quadrants without needing a corner hit.
+        desk.begin(c, false, 400, 200);
+        desk.drag(5, 100);
+        assertEquals(DesktopSession.Snap.QUAD_TL, desk.preview());
+        desk.drag(5, 740);
+        assertEquals(DesktopSession.Snap.QUAD_BL, desk.preview());
+        desk.drag(1275, 100);
+        assertEquals(DesktopSession.Snap.QUAD_TR, desk.preview());
+        desk.commit(1275, 100);
+        assertEquals(DesktopSession.Snap.QUAD_TR, desk.snapped(c));
+    }
+
+    @Test public void snapAssistGroupsVacantSlotsFromTheTemplateTable() {
+        assertTrue(desk.snapTo(a, DesktopSession.Snap.THIRD_MID));
+        java.util.ArrayList<DesktopSnapAssist.Vacancy> vacancies = DesktopSnapAssist.vacancies(desk, a);
+        // Three equal columns: middle snapped -> left and right are two distinct candidate strips.
+        assertEquals(2, vacancies.size());
+        assertEquals(DesktopSession.Snap.THIRD_LEFT.slot, vacancies.get(0).slot);
+        assertEquals(DesktopSession.Snap.THIRD_RIGHT.slot, vacancies.get(1).slot);
+
+        assertTrue(desk.snapTo(b, DesktopSession.Snap.THIRD_LEFT));
+        vacancies = DesktopSnapAssist.vacancies(desk, a);
+        assertEquals(1, vacancies.size());
+        assertEquals(DesktopSession.Snap.THIRD_RIGHT.slot, vacancies.get(0).slot);
+    }
+
+    @Test public void maximizedWindowDoesNotShadeEveryTemplateSlot() {
+        assertTrue(desk.snap(b, DesktopSession.Snap.FULL));
+        for (cn.paperfly.workbench.model.SnapTemplate.Template template
+                : cn.paperfly.workbench.model.SnapTemplate.TEMPLATES) {
+            for (cn.paperfly.workbench.model.SnapTemplate.Slot slot : template.slots) {
+                assertFalse("FULL must not occupy " + template.id + "/" + slot.id,
+                        desk.occupiesSlot(b, slot));
+            }
+        }
+        // A snapped window still shades only its exact physical region, including
+        // across templates that use distinct Slot objects for the same coordinates.
+        assertTrue(desk.snap(b, DesktopSession.Snap.QUAD_TL));
+        assertTrue(desk.occupiesSlot(b, DesktopSession.Snap.TOP_LEFT_QUARTER.slot));
+        assertFalse(desk.occupiesSlot(b, DesktopSession.Snap.TOP_HALF.slot));
+        assertFalse(desk.occupiesSlot(b, DesktopSession.Snap.LEFT.slot));
+    }
+
+    @Test public void edgeSnapSwitchDisablesThirdsAndQuadrantsButKeepsBasicZones() {
+        desk.edgeSnapEnabled(false);
+        assertFalse(desk.edgeSnapEnabled());
+        desk.begin(a, false, 300, 200);
+        desk.drag(100, 5);
+        assertEquals(DesktopSession.Snap.FULL, desk.preview());
+        desk.drag(5, 100);
+        assertEquals(DesktopSession.Snap.LEFT, desk.preview());
+        desk.commit(5, 400);
+        assertEquals(DesktopSession.Snap.LEFT, desk.snapped(a));
+    }
+
+    @Test public void pickerEnabledReservesTopCentreWithoutTouchingEdgeSnaps() {
+        desk.pickerEnabled(true);
+        desk.begin(a, false, 300, 200);
+        desk.drag(640, 5);
+        assertEquals(DesktopSession.Snap.NONE, desk.preview());
+        desk.drag(100, 5);
+        assertEquals(DesktopSession.Snap.THIRD_LEFT, desk.preview());
+        desk.drag(1180, 5);
+        assertEquals(DesktopSession.Snap.THIRD_RIGHT, desk.preview());
+        desk.drag(5, 100);
+        assertEquals(DesktopSession.Snap.QUAD_TL, desk.preview());
+        desk.commit(300, 200);
+        assertEquals(DesktopSession.Snap.NONE, desk.snapped(a));
+
+        desk.pickerEnabled(false);
+        desk.begin(a, false, 300, 200);
+        desk.drag(640, 5);
+        assertEquals(DesktopSession.Snap.FULL, desk.preview());
+    }
+
+    @Test public void topCentreReservationDoesNotDependOnTitleGrabOffset() {
+        desk.pickerEnabled(true);
+        for (int sign : new int[]{-1, 1}) {
+            float targetCenter = 640f + sign * 100f;
+            float targetLeft = targetCenter - a.width / 2f;
+            // Grab the left edge, middle, and right edge of the title bar. The finger
+            // position changes, but the mirrored window centre must behave identically.
+            for (float grab : new float[]{20f, a.width / 2f, a.width - 20f}) {
+                desk.cancel();
+                float leftBefore = a.left;
+                float startX = leftBefore + grab;
+                desk.begin(a, false, startX, 200f);
+                desk.drag(startX + (targetLeft - leftBefore), 5f);
+                assertEquals("mirrored top-centre window must reserve the picker regardless of grab offset",
+                        DesktopSession.Snap.NONE, desk.preview());
+                assertTrue(Math.abs((a.left + a.width / 2f) - 640f) <= 1280f * 0.12f);
+            }
+        }
+        desk.cancel();
+    }
+
+    @Test public void snapAssistKeepsTheTemplateLockedAtSnapTime() {
+        // A corner drag deterministically locks quadrants, no score-based re-guessing.
+        assertTrue(desk.snapTo(a, DesktopSession.Snap.QUAD_TL));
+        assertEquals("quadrants", desk.lastSnapTemplate().id);
+        java.util.ArrayList<DesktopSnapAssist.Vacancy> vacancies =
+                DesktopSnapAssist.vacancies(desk, a);
+        assertEquals(1, vacancies.size());
+        assertEquals("quadrants", vacancies.get(0).templateId);
+        assertEquals(DesktopSession.Snap.QUAD_TR.slot, vacancies.get(0).slot);
+
+        // Filling a vacancy keeps the locked template and never re-recommends filled slots.
+        assertTrue(desk.snapTo(b, DesktopSession.Snap.QUAD_TR,
+                cn.paperfly.workbench.model.SnapTemplate.byId("quadrants")));
+        vacancies = DesktopSnapAssist.vacancies(desk, a);
+        assertEquals(1, vacancies.size());
+        assertEquals(DesktopSession.Snap.QUAD_BL.slot, vacancies.get(0).slot);
+
+        // An explicit picker template wins and persists for its own assist rounds.
+        assertTrue(desk.snapTo(c, DesktopSession.Snap.LEFT,
+                cn.paperfly.workbench.model.SnapTemplate.byId("halves")));
+        assertEquals("halves", desk.lastSnapTemplate().id);
+        assertEquals(DesktopSession.Snap.RIGHT.slot,
+                DesktopSnapAssist.vacancies(desk, c).get(0).slot);
+
+        // Edge drags and Alt+arrows go through snap(): they must lock too, or
+        // Snap Assist would never find a template. Use a fresh session so a
+        // previously locked template cannot mask a missing lock here.
+        DesktopSession fresh = new DesktopSession();
+        fresh.viewport(1280, 844, 1);
+        Window x = fresh.add("x"), y = fresh.add("y");
+        assertTrue(fresh.snap(x, DesktopSession.Snap.LEFT));
+        assertEquals("halves", fresh.lastSnapTemplate().id);
+        assertEquals(1, DesktopSnapAssist.vacancies(fresh, x).size());
+        assertEquals(DesktopSession.Snap.RIGHT.slot,
+                DesktopSnapAssist.vacancies(fresh, x).get(0).slot);
+        assertTrue(fresh.snapTo(y, DesktopSession.Snap.RIGHT,
+                cn.paperfly.workbench.model.SnapTemplate.byId("halves")));
+        assertTrue(DesktopSnapAssist.vacancies(fresh, x).isEmpty());
+    }
+
+    @Test public void horizontalStripIsCompactWhileFlyoutKeepsTheFullSet() {
+        cn.paperfly.workbench.model.SnapTemplate.Template[] wide =
+                cn.paperfly.workbench.model.SnapTemplate.strip(false, 0, 1600);
+        assertEquals(6, wide.length);
+        assertEquals(cn.paperfly.workbench.model.SnapTemplate.ordered(false, 0)[0], wide[0]);
+        assertEquals(4, cn.paperfly.workbench.model.SnapTemplate.strip(false, 0, 800).length);
+        assertEquals(4, cn.paperfly.workbench.model.SnapTemplate.strip(true, 0, 1600).length);
+        assertEquals(9, cn.paperfly.workbench.model.SnapTemplate.ordered(true, 4).length);
+        // Dynamic window-count ranking still leads the strip prefix.
+        assertEquals(cn.paperfly.workbench.model.SnapTemplate.byId("quadrants"),
+                cn.paperfly.workbench.model.SnapTemplate.strip(false, 4, 1600)[0]);
+    }
+
+    @Test public void dragFromTitleCentreTo320x5MaximizesWithPickerOnOrOff() {
+        // Author's regression case: 1280x844dp, drag from the middle of the title
+        // bar to (320, 5). Outside the top-centre picker band this must maximize
+        // regardless of the picker setting.
+        for (boolean picker : new boolean[]{false, true}) {
+            DesktopSession session = new DesktopSession();
+            session.viewport(1280, 844, 1);
+            session.pickerEnabled(picker);
+            Window w = session.add("w");
+            float grabX = w.left + w.width / 2f;
+            float grabY = w.top - session.titleHeight();
+            session.begin(w, false, grabX, grabY);
+            assertTrue("picker=" + picker, session.commit(320, 5));
+            assertEquals("picker=" + picker, DesktopSession.Snap.FULL, session.snapped(w));
+            assertEquals(WindowPreferences.Form.FULL, w.ratio().form());
+        }
+    }
+
+    @Test public void snapAssistStaysInsideThePickedTemplateForAllNineTemplatesAndSlots() {
+        cn.paperfly.workbench.model.SnapTemplate.Template leftLarge =
+                cn.paperfly.workbench.model.SnapTemplate.byId("left-half-right-quarters");
+        assertNotNull(leftLarge);
+        DesktopSession s = new DesktopSession();
+        s.viewport(1280, 844, 1);
+        Window first = s.add("first"), second = s.add("second");
+        assertTrue(s.snapTo(first, DesktopSession.Snap.LEFT, leftLarge));
+        java.util.ArrayList<DesktopSnapAssist.Vacancy> v1 =
+                DesktopSnapAssist.vacancies(s, first);
+        // The two right quarters share one assist group, so step 1 offers one
+        // recommendation (right-top), and after filling it only right-bottom remains.
+        assertEquals(1, v1.size());
+        assertTrue(s.sameSlot(
+                cn.paperfly.workbench.model.SnapTemplate.RIGHT_TOP_QUARTER, v1.get(0).slot));
+        assertTrue(s.snapTo(second, DesktopSnapLayoutPicker.snapFor(v1.get(0).slot), leftLarge));
+        java.util.ArrayList<DesktopSnapAssist.Vacancy> v2 =
+                DesktopSnapAssist.vacancies(s, first);
+        assertEquals(1, v2.size());
+        assertTrue(s.sameSlot(
+                cn.paperfly.workbench.model.SnapTemplate.RIGHT_BOTTOM_QUARTER, v2.get(0).slot));
+
+        // Extend the author's case to every starting slot of all nine templates:
+        // recommendations must never leak outside the template the user picked.
+        for (cn.paperfly.workbench.model.SnapTemplate.Template tpl :
+                cn.paperfly.workbench.model.SnapTemplate.TEMPLATES) {
+            for (cn.paperfly.workbench.model.SnapTemplate.Slot start : tpl.slots) {
+                DesktopSession session = new DesktopSession();
+                session.viewport(1280, 844, 1);
+                Window a1 = session.add("a1"), a2 = session.add("a2");
+                DesktopSession.Snap startSnap = DesktopSnapLayoutPicker.snapFor(start);
+                assertNotEquals("template " + tpl.id, DesktopSession.Snap.NONE, startSnap);
+                assertTrue("snap " + tpl.id + "/" + start.id,
+                        session.snapTo(a1, startSnap, tpl));
+                assertEquals(tpl.id, session.lastSnapTemplate().id);
+                java.util.ArrayList<DesktopSnapAssist.Vacancy> round1 =
+                        DesktopSnapAssist.vacancies(session, a1);
+                java.util.HashSet<Integer> expectedGroups = new java.util.HashSet<>();
+                for (int i = 0; i < tpl.slots.length; i++) {
+                    if (!session.sameSlot(start, tpl.slots[i])
+                            && session.slotFits(tpl.slots[i])) {
+                        expectedGroups.add(tpl.assistGroups[i]);
+                    }
+                }
+                assertEquals("assist groups " + tpl.id, expectedGroups.size(), round1.size());
+                for (DesktopSnapAssist.Vacancy v : round1) {
+                    assertEquals("round1 " + tpl.id, tpl.id, v.templateId);
+                    assertFalse(session.sameSlot(start, v.slot));
+                }
+                if (!round1.isEmpty()) {
+                    assertTrue(session.snapTo(a2, DesktopSnapLayoutPicker.snapFor(round1.get(0).slot),
+                            tpl));
+                    for (DesktopSnapAssist.Vacancy v :
+                            DesktopSnapAssist.vacancies(session, a1)) {
+                        assertEquals("round2 " + tpl.id, tpl.id, v.templateId);
+                    }
+                }
+            }
+        }
+    }
+
+    @Test public void staleTemplateIsClearedWhenNoWindowOccupiesIt() {
+        DesktopSession s = new DesktopSession();
+        s.viewport(1280, 844, 1);
+        Window a = s.add("a");
+        cn.paperfly.workbench.model.SnapTemplate.Template tpl =
+                cn.paperfly.workbench.model.SnapTemplate.byId("quadrants");
+        assertTrue(s.snapTo(a, DesktopSnapLayoutPicker.snapFor(
+                cn.paperfly.workbench.model.SnapTemplate.TOP_LEFT_QUARTER), tpl));
+        assertEquals(tpl.id, s.lastSnapTemplate().id);
+        assertTrue(s.activeTemplateInUse());
+        // Maximizing the only tiled window must invalidate the locked template so
+        // no picker/assist surface can later offer its vanished slots.
+        s.toggleMax(a);
+        assertFalse(s.activeTemplateInUse());
+        assertNull(s.lastSnapTemplate());
+        assertTrue(DesktopSnapAssist.vacancies(s, a).isEmpty());
+    }
+
+    @Test public void pickerReplacementSwapsOccupantWithoutStacking() {
+        DesktopSession s = new DesktopSession();
+        s.viewport(1280, 844, 1);
+        Window a = s.add("a"), b = s.add("b"), c = s.add("c");
+        cn.paperfly.workbench.model.SnapTemplate.Template tpl =
+                cn.paperfly.workbench.model.SnapTemplate.byId("quadrants");
+        cn.paperfly.workbench.model.SnapTemplate.Slot tl =
+                cn.paperfly.workbench.model.SnapTemplate.TOP_LEFT_QUARTER;
+        assertTrue(s.snapTo(a, DesktopSnapLayoutPicker.snapFor(tl), tpl));
+        assertTrue(s.snapTo(b, DesktopSnapLayoutPicker.snapFor(
+                cn.paperfly.workbench.model.SnapTemplate.TOP_RIGHT_QUARTER), tpl));
+        assertEquals(a, s.occupantOf(tl));
+        s.releaseForReplacement(a);
+        assertEquals(DesktopSession.Snap.NONE, s.snapped(a));
+        assertNull(s.occupantOf(tl));
+        assertTrue(s.snapTo(c, DesktopSnapLayoutPicker.snapFor(tl), tpl));
+        assertEquals(c, s.occupantOf(tl));
+        assertEquals(DesktopSession.Snap.NONE, s.snapped(a));
+        assertNotNull(s.get(a.id));
+        // Full template still offers a deterministic replacement slot.
+        assertTrue(s.snapTo(a, DesktopSnapLayoutPicker.snapFor(
+                cn.paperfly.workbench.model.SnapTemplate.BOTTOM_LEFT_QUARTER), tpl));
+        assertNotNull(DesktopSnapLayoutPicker.replaceSlot(s, tpl, s.snapshot(), c));
+    }
+
+    @Test public void snapToBeforeReleaseKeepsTemplateLockedAndSlotClean() {
+        DesktopSession s = new DesktopSession();
+        s.viewport(1280, 844, 1);
+        Window a = s.add("a"), b = s.add("b"), c = s.add("c");
+        cn.paperfly.workbench.model.SnapTemplate.Template tpl =
+                cn.paperfly.workbench.model.SnapTemplate.byId("quadrants");
+        cn.paperfly.workbench.model.SnapTemplate.Slot tl =
+                cn.paperfly.workbench.model.SnapTemplate.TOP_LEFT_QUARTER;
+        assertTrue(s.snapTo(a, DesktopSnapLayoutPicker.snapFor(tl), tpl));
+        assertTrue(s.snapTo(b, DesktopSnapLayoutPicker.snapFor(
+                cn.paperfly.workbench.model.SnapTemplate.TOP_RIGHT_QUARTER), tpl));
+        // Commit the incoming window first, then release the occupant: the locked
+        // template must survive the intermediate state and never leave two
+        // windows stacked on one slot.
+        Window displaced = s.occupantOf(tl, c);
+        assertEquals(a, displaced);
+        assertTrue(s.snapTo(c, DesktopSnapLayoutPicker.snapFor(tl), tpl));
+        s.releaseForReplacement(displaced);
+        assertEquals(c, s.occupantOf(tl));
+        assertEquals(DesktopSession.Snap.NONE, s.snapped(a));
+        assertEquals(tpl, s.lastSnapTemplate());
+        assertFalse(DesktopSnapAssist.vacancies(s, c).isEmpty());
+    }
+
+    @Test public void pickerDistinguishesCurrentSlotFromVacantAndOccupied() {
+        DesktopSession s = new DesktopSession();
+        s.viewport(1280, 844, 1);
+        Window a = s.add("a"), b = s.add("b"), c = s.add("c");
+        cn.paperfly.workbench.model.SnapTemplate.Template tpl =
+                cn.paperfly.workbench.model.SnapTemplate.byId("quadrants");
+        cn.paperfly.workbench.model.SnapTemplate.Slot tl =
+                cn.paperfly.workbench.model.SnapTemplate.TOP_LEFT_QUARTER;
+        cn.paperfly.workbench.model.SnapTemplate.Slot tr =
+                cn.paperfly.workbench.model.SnapTemplate.TOP_RIGHT_QUARTER;
+        cn.paperfly.workbench.model.SnapTemplate.Slot bl =
+                cn.paperfly.workbench.model.SnapTemplate.BOTTOM_LEFT_QUARTER;
+        assertTrue(s.snapTo(a, DesktopSnapLayoutPicker.snapFor(tl), tpl));
+        assertTrue(s.snapTo(b, DesktopSnapLayoutPicker.snapFor(tr), tpl));
+        java.util.List<Window> ws = s.snapshot();
+        assertEquals(DesktopSnapLayoutPicker.SlotState.CURRENT,
+                DesktopSnapLayoutPicker.slotState(s, tl, ws, a));
+        assertEquals(DesktopSnapLayoutPicker.SlotState.OCCUPIED,
+                DesktopSnapLayoutPicker.slotState(s, tr, ws, a));
+        assertEquals(DesktopSnapLayoutPicker.SlotState.VACANT,
+                DesktopSnapLayoutPicker.slotState(s, bl, ws, a));
+        // primarySlot skips CURRENT: the picker never treats the current window's
+        // own slot as a vacancy to be filled again.
+        cn.paperfly.workbench.model.SnapTemplate.Slot primary =
+                DesktopSnapLayoutPicker.primarySlot(s, tpl, ws, a);
+        assertNotNull(primary);
+        assertTrue(s.sameSlot(bl, primary));
+        // On a full template, replaceSlot only offers OCCUPIED slots, never CURRENT.
+        assertTrue(s.snapTo(c, DesktopSnapLayoutPicker.snapFor(bl), tpl));
+        java.util.List<Window> full = s.snapshot();
+        cn.paperfly.workbench.model.SnapTemplate.Slot rep =
+                DesktopSnapLayoutPicker.replaceSlot(s, tpl, full, a);
+        assertNotNull(rep);
+        assertEquals(DesktopSnapLayoutPicker.SlotState.OCCUPIED,
+                DesktopSnapLayoutPicker.slotState(s, rep, full, a));
+    }
+
+    @Test public void captionFoldsSecondaryButtonsButAlwaysKeepsClose() {
+        assertEquals(3, DesktopModeController.captionButtonCountFor(200f, 1f));
+        assertEquals(2, DesktopModeController.captionButtonCountFor(140f, 1f));
+        assertEquals(1, DesktopModeController.captionButtonCountFor(100f, 1f));
+        assertEquals(1, DesktopModeController.captionButtonCountFor(1f, 1f));
+    }
+
+    @Test public void snapAssistNeverOffersAlreadySnappedWindowsForRelocation() {
+        DesktopSession s = new DesktopSession();
+        s.viewport(1280, 844, 1);
+        Window a = s.add("a"), b = s.add("b"), c = s.add("c");
+        cn.paperfly.workbench.model.SnapTemplate.Template tpl =
+                cn.paperfly.workbench.model.SnapTemplate.byId("quadrants");
+        assertTrue(s.snapTo(a, DesktopSnapLayoutPicker.snapFor(
+                cn.paperfly.workbench.model.SnapTemplate.QUAD_TL), tpl));
+        assertTrue(s.snapTo(b, DesktopSnapLayoutPicker.snapFor(
+                cn.paperfly.workbench.model.SnapTemplate.QUAD_TR), tpl));
+        assertFalse(DesktopSnapAssist.assistCandidate(s, a, a));
+        assertFalse(DesktopSnapAssist.assistCandidate(s, b, a));
+        assertTrue(DesktopSnapAssist.assistCandidate(s, c, a));
+        s.minimize(c);
+        assertFalse(DesktopSnapAssist.assistCandidate(s, c, a));
+        assertFalse(DesktopSnapAssist.assistCandidate(s, null, a));
+    }
+
+    @Test public void snapAssistOffersWindowsSnappedOutsideTheLockedTemplate() {
+        DesktopSession s = new DesktopSession();
+        s.viewport(1280, 844, 1);
+        Window a = s.add("a"), b = s.add("b"), c = s.add("c"), d = s.add("d");
+        cn.paperfly.workbench.model.SnapTemplate.Template halves =
+                cn.paperfly.workbench.model.SnapTemplate.byId("halves");
+        cn.paperfly.workbench.model.SnapTemplate.Template quadrants =
+                cn.paperfly.workbench.model.SnapTemplate.byId("quadrants");
+        assertTrue(s.snapTo(a, DesktopSnapLayoutPicker.snapFor(
+                cn.paperfly.workbench.model.SnapTemplate.LEFT), halves));
+        assertTrue(s.snapTo(b, DesktopSnapLayoutPicker.snapFor(
+                cn.paperfly.workbench.model.SnapTemplate.RIGHT), halves));
+        // Switching a to quadrants leaves b's LEFT slot outside the locked
+        // template: b is still unplaced for this layout and must be offered.
+        assertTrue(s.snapTo(a, DesktopSnapLayoutPicker.snapFor(
+                cn.paperfly.workbench.model.SnapTemplate.QUAD_TL), quadrants));
+        assertTrue(DesktopSnapAssist.assistCandidate(s, b, a));
+        assertTrue(DesktopSnapAssist.assistCandidate(s, c, a));
+        assertTrue(s.snapTo(d, DesktopSnapLayoutPicker.snapFor(
+                cn.paperfly.workbench.model.SnapTemplate.QUAD_TR), quadrants));
+        assertFalse(DesktopSnapAssist.assistCandidate(s, d, a));
+        assertTrue(s.snapTo(b, DesktopSnapLayoutPicker.snapFor(
+                cn.paperfly.workbench.model.SnapTemplate.QUAD_BL), quadrants));
+        assertFalse(DesktopSnapAssist.assistCandidate(s, b, a));
+    }
+
+    @Test public void portraitAppOrderingPrefersTallNarrowSlotsOnLandscape() {
+        DesktopSession s = new DesktopSession();
+        s.viewport(1280, 844, 1);
+        cn.paperfly.workbench.model.SnapTemplate.Template[] tall =
+                DesktopSnapLayoutPicker.preferTallSlots(s,
+                        cn.paperfly.workbench.model.SnapTemplate.TEMPLATES);
+        int qhq = -1, thirds = -1, quadrants = -1, rows = -1;
+        for (int i = 0; i < tall.length; i++) {
+            if ("quarter-half-quarter".equals(tall[i].id)) qhq = i;
+            else if ("thirds".equals(tall[i].id)) thirds = i;
+            else if ("quadrants".equals(tall[i].id)) quadrants = i;
+            else if ("rows".equals(tall[i].id)) rows = i;
+        }
+        assertTrue(qhq >= 0 && thirds >= 0 && quadrants >= 0 && rows >= 0);
+        assertTrue(qhq < thirds);
+        assertTrue(thirds < quadrants);
+        assertTrue(quadrants < rows);
+    }
+
+    @Test public void obscuredFloatingWindowIsDetectedByTemplateOverlap() {
+        DesktopSession s = new DesktopSession();
+        s.viewport(1280, 844, 1);
+        Window a = s.add("a"), b = s.add("b"), c = s.add("c");
+        cn.paperfly.workbench.model.SnapTemplate.Template tpl =
+                cn.paperfly.workbench.model.SnapTemplate.byId("halves");
+        assertTrue(s.snapTo(a, DesktopSnapLayoutPicker.snapFor(
+                cn.paperfly.workbench.model.SnapTemplate.LEFT), tpl));
+        assertTrue(s.snapTo(b, DesktopSnapLayoutPicker.snapFor(
+                cn.paperfly.workbench.model.SnapTemplate.RIGHT), tpl));
+        // c stays floating over the snapped work area -> almost fully obscured.
+        assertTrue(DesktopSnapAssist.occlusionRatio(s, c, a) > 0.9f);
+        assertTrue(DesktopSnapAssist.obscured(s, c, a));
+        // Already-snapped windows are never obscuration candidates.
+        assertFalse(DesktopSnapAssist.obscured(s, a, b));
+        // A window entirely outside the snapped template is not obscured.
+        c.left = -100; c.top = -100; c.width = 40; c.height = 40;
+        assertEquals(0f, DesktopSnapAssist.occlusionRatio(s, c, a), 0.001f);
+        assertFalse(DesktopSnapAssist.obscured(s, c, a));
     }
 }

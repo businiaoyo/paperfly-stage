@@ -76,6 +76,16 @@ final class DesktopModeController implements StageModeController {
         void add();
         default void desktopMenu(Window window, View anchor) {}
         default void rememberRatio(Window window) {}
+        /** Show the maximize-button flyout; true only if the surface actually appeared.
+         *  anchorRight/anchorBottom locate the maximize button in scene coordinates. */
+        default boolean snapLayoutPicker(Window window, float anchorRight, float anchorBottom,
+                                         boolean horizontal) { return false; }
+        /** True only while the non-modal snap surface is actually visible. */
+        default boolean snapPickerShowing() { return false; }
+        default boolean snapPickerEnabled() { return true; }
+        default void snapTopBar(boolean visible) {}
+        default void dismissSnapOverlay() {}
+        default void snapped(Window window) {}
         default void startMenu() {}
         default void workspaceMenu() {}
         default void taskbarSelect(String id) { select(id); }
@@ -178,6 +188,9 @@ final class DesktopModeController implements StageModeController {
     }
 
     private float effectiveDensity() {
+        // Pure getter: never dismiss the snap UI here. syncWindows() -> arrange() ->
+        // commitDesktopChange() calls this right after host.snapped() opens Snap Assist,
+        // which made the assist panel flash away a few frames after appearing.
         return densityOverride > 0f ? densityOverride : scene.getResources().getDisplayMetrics().density;
     }
 
@@ -234,6 +247,7 @@ final class DesktopModeController implements StageModeController {
         if (bar == null || dp != effectiveDensity()) createTaskbar();
         if (shortcuts != null) shortcuts.activate(true);
         syncWindows();
+        host.dismissSnapOverlay();
         syncTaskbar();
         bar.setTrayActive(true);
     }
@@ -400,6 +414,25 @@ final class DesktopModeController implements StageModeController {
         }
         // onPause can precede ACTION_CANCEL. Restore the live view together with its frame.
         if (restored != null) host.preview(restored.id);
+        host.snapTopBar(false);
+        host.dismissSnapOverlay();
+    }
+
+    /** Called when the non-modal snap surface is dismissed so caption top bars clear. */
+    void resetSnapTopBar() {
+        for (int i = 0, n = frameList.size(); i < n; i++) {
+            frameList.get(i).flyoutGesture = false;
+            frameList.get(i).setTopBar(false);
+        }
+        // A flyout can be dismissed by an outside tap before its originating ACTION_UP
+        // reaches the caption frame. Release that orphaned gesture here too, otherwise
+        // the sticky pressed frame swallows every later ACTION_DOWN until restart.
+        if (pressed != null && pressed.flyoutGesture) {
+            pressed.removeCallbacks(pressed.maxLongPress);
+            pressed.flyoutGesture = false;
+            pressed.hit = Hit.NONE;
+            pressed = null;
+        }
     }
 
     void setMaxTitleTopInsets(int cutoutTop, int statusBarTop) {
@@ -1048,6 +1081,20 @@ final class DesktopModeController implements StageModeController {
         }
     }
 
+    /** Caption control count from the right edge: CLOSE is always kept, MAXIMIZE
+     *  and MINIMIZE fold away on narrow windows so the exit control is never
+     *  crowded off-screen. Pure geometry shared by hit testing, drawing and a11y. */
+    static int captionButtonCountFor(float windowWidthPx, float densityPx) {
+        float full = 40f * densityPx;
+        if (windowWidthPx >= 4.5f * full) return 3;
+        if (windowWidthPx >= 3.2f * full) return 2;
+        return 1;
+    }
+
+    private static final Hit[] CAPTION_3 = {Hit.CLOSE, Hit.MAXIMIZE, Hit.MINIMIZE};
+    private static final Hit[] CAPTION_2 = {Hit.CLOSE, Hit.MAXIMIZE};
+    private static final Hit[] CAPTION_1 = {Hit.CLOSE};
+
     @SuppressLint("ViewConstructor")
     private final class Frame extends View implements ExternalPointerTarget, HostModalSurface.MenuAnchor {
         private final WindowHandleRenderer handle = new WindowHandleRenderer();
@@ -1073,6 +1120,11 @@ final class DesktopModeController implements StageModeController {
         private float startX, startY, tapX, tapY, startWidth, startHeight;
         private long lastTap;
         private int slop;
+        private DesktopSession.Snap snapBefore = DesktopSession.Snap.NONE;
+        private boolean topBarShown;
+        /** Only the maximize-button flyout takes over the gesture; the top Snap bar never does. */
+        private boolean flyoutGesture;
+        private final Runnable maxLongPress;
         private float veilAlpha;
         private boolean veilTarget;
         private boolean veilTouched;
@@ -1080,6 +1132,20 @@ final class DesktopModeController implements StageModeController {
         Frame(Context context, Window window) {
             super(context);
             this.window = window;
+            maxLongPress = () -> {
+                if (pressed != this || host.snapPickerShowing() || window.minimized) return;
+                if (captionButtonCount() < 2) return; // folded away: never anchor to the close button
+                hit = Hit.NONE;
+                invalidate();
+                // Anchor the flyout to the maximize button itself: second caption
+                // unit from the right edge of the caption row.
+                float unit = buttonWidth();
+                float anchorRight = window.left + window.width - 1.5f * unit;
+                float anchorBottom = isOverlayMaximized()
+                        ? maxTitleTopInset() + desktop.titleHeight()
+                        : window.top;
+                flyoutGesture = host.snapLayoutPicker(window, anchorRight, anchorBottom, false);
+            };
             paint.setStrokeCap(Paint.Cap.ROUND);
             paint.setStrokeJoin(Paint.Join.ROUND);
             textPaint.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
@@ -1126,10 +1192,11 @@ final class DesktopModeController implements StageModeController {
                 float visibleBottom = maxTitleBar.visibleBottom(window.id, titleH, maxTitleTopInset());
                 if (visibleBottom > DesktopMaxTitleBar.VISIBLE_EPSILON_PX && y < visibleBottom) {
                     if (y < visibleBottom - titleH) return Hit.MOVE;
+                    Hit[] buttons = captionButtons();
                     float unit = buttonWidth();
-                    if (x >= right - unit) return Hit.CLOSE;
-                    if (x >= right - unit * 2) return Hit.MAXIMIZE;
-                    if (x >= right - unit * 3) return Hit.MINIMIZE;
+                    for (int i = 0; i < buttons.length; i++) {
+                        if (x >= right - unit * (i + 1)) return buttons[i];
+                    }
                     return Math.abs(x - handleX()) <= HANDLE_HALF_DP * dp ? Hit.MENU : Hit.MOVE;
                 }
                 return window.inMargin(x, y) ? Hit.MARGIN : Hit.NONE;
@@ -1139,10 +1206,11 @@ final class DesktopModeController implements StageModeController {
             int mask = resizeMaskAt(x, y);
             if (mask != DesktopSession.EDGE_NONE) return Hit.RESIZE;
             if (y >= window.top) return window.inMargin(x, y) ? Hit.MARGIN : Hit.NONE;
+            Hit[] buttons = captionButtons();
             float unit = buttonWidth();
-            if (x >= right - unit) return Hit.CLOSE;
-            if (x >= right - unit * 2) return Hit.MAXIMIZE;
-            if (x >= right - unit * 3) return Hit.MINIMIZE;
+            for (int i = 0; i < buttons.length; i++) {
+                if (x >= right - unit * (i + 1)) return buttons[i];
+            }
             return Math.abs(x - handleX()) <= HANDLE_HALF_DP * dp ? Hit.MENU : Hit.MOVE;
         }
 
@@ -1151,7 +1219,19 @@ final class DesktopModeController implements StageModeController {
                     desktop.titleHeight(), buttonWidth(), dp, !desktop.canResize(window), x, y);
         }
 
-        private float buttonWidth() { return Math.min(40 * dp, window.width / 5); }
+        private int captionButtonCount() { return captionButtonCountFor(window.width, dp); }
+
+        private Hit[] captionButtons() {
+            return switch (captionButtonCount()) {
+                case 3 -> CAPTION_3;
+                case 2 -> CAPTION_2;
+                default -> CAPTION_1;
+            };
+        }
+
+        private float buttonWidth() {
+            return Math.min(40f * dp, window.width / (captionButtonCount() + 2f));
+        }
 
         private float handleX() {
             return handleCenter(window.left, window.width, buttonWidth(), getWidth(), dp);
@@ -1165,10 +1245,35 @@ final class DesktopModeController implements StageModeController {
         }
 
         void clear() {
+            removeCallbacks(maxLongPress);
+            flyoutGesture = false;
             hit = Hit.NONE;
             resizeEdges = DesktopSession.EDGE_NONE;
             lastTap = 0;
+            setTopBar(false);
             invalidate();
+        }
+
+        private void setTopBar(boolean visible) {
+            if (topBarShown == visible) return;
+            topBarShown = visible;
+            host.snapTopBar(visible);
+        }
+
+        /**
+         * Edge snaps win: only when the app window itself is dragged to the top-centre
+         * of the screen (and no edge preview is active) does the layout picker appear.
+         */
+        private boolean shouldShowTopBar() {
+            if (!host.snapPickerEnabled() || desktop.preview() != DesktopSession.Snap.NONE) {
+                return false;
+            }
+            float windowTop = window.top - desktop.titleHeight();
+            // Hysteresis: enter at 24dp, leave only past 40dp. Rebuilding the nine-template
+            // picker on every frame near a single threshold caused visible drag jank.
+            float band = (topBarShown ? 40f : 24f) * dp;
+            return DesktopSnapTrigger.reservesTopCenter(window.left, window.width, windowTop,
+                    getWidth(), band);
         }
 
         void setVeilTarget(boolean visible, boolean instant) {
@@ -1235,7 +1340,12 @@ final class DesktopModeController implements StageModeController {
                 contextPress = DesktopTaskbarRightClick.isSecondaryDown(
                         event.isButtonPressed(MotionEvent.BUTTON_SECONDARY),
                         event.isButtonPressed(MotionEvent.BUTTON_PRIMARY));
+                flyoutGesture = false;
                 hit = target;
+                snapBefore = desktop.snapped(window);
+                // A stale topBarShown from a previous unchosen picker would skip
+                // host.snapTopBar(true) on the next drag and reuse the old target.
+                setTopBar(false);
                 resizeEdges = target == Hit.RESIZE
                         ? resizeMaskAt(x, y)
                         : DesktopSession.EDGE_NONE;
@@ -1246,6 +1356,7 @@ final class DesktopModeController implements StageModeController {
                 slop = target.dragSlop(ViewConfiguration.get(getContext()).getScaledTouchSlop(), dp,
                         ExternalPointerTarget.isMouse(event), event.getDeviceId(), event.getButtonState());
                 if (!focused && (hit == Hit.MOVE || hit == Hit.MENU || hit == Hit.RESIZE || hit == Hit.MARGIN)) host.select(window.id);
+                if (target == Hit.MAXIMIZE) postDelayed(maxLongPress, 420);
                 invalidate();
                 return true;
             }
@@ -1256,6 +1367,21 @@ final class DesktopModeController implements StageModeController {
             }
             float dx = x - startX, dy = y - startY;
             boolean dragged = dx * dx + dy * dy > slop * slop;
+            if (dragged && hit == Hit.MAXIMIZE) removeCallbacks(maxLongPress);
+            // Only the maximize-button flyout consumes the gesture. The top Snap bar
+            // is a non-modal preview that follows the drag and must never freeze it.
+            // Releasing the gesture must still clear pressed: leaving it set makes the
+            // next ACTION_DOWN on any frame return true without handling the touch.
+            if (flyoutGesture) {
+                if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+                    removeCallbacks(maxLongPress);
+                    flyoutGesture = false;
+                    hit = Hit.NONE;
+                    pressed = null;
+                    invalidate();
+                }
+                return true;
+            }
             if (contextPress) {
                 // A secondary click on a caption button must never close or resize the window.
                 if (dragged) hit = Hit.NONE;
@@ -1279,6 +1405,7 @@ final class DesktopModeController implements StageModeController {
                     invalidate();
                     return true;
                 }
+                host.dismissSnapOverlay();
                 if (hit == Hit.MOVE || hit == Hit.MENU) {
                     hit = Hit.MOVE;
                     desktop.begin(window, DesktopSession.EDGE_NONE, startX, startY);
@@ -1288,17 +1415,41 @@ final class DesktopModeController implements StageModeController {
                 else hit = Hit.NONE;
             }
             if (action == MotionEvent.ACTION_MOVE && desktop.moving()) {
+                // Snap bar follows the drag without cancelling it: the gesture stays continuous.
                 desktop.drag(x, y);
+                // A caption touch on a top-parked (e.g. fullscreen video) window barely
+                // moves the pointer; treating that as "dragged to top" pops the bar on
+                // a tap. Require a real window displacement before previewing.
+                boolean meaningfulDrag = dx * dx + dy * dy > 32f * 32f * dp * dp;
+                if (hit == Hit.MOVE) setTopBar(shouldShowTopBar() && meaningfulDrag);
                 host.preview(window.id);
                 invalidate();
             } else if (action == MotionEvent.ACTION_UP) {
+                removeCallbacks(maxLongPress);
+                flyoutGesture = false;
                 Hit target = hit;
                 hit = Hit.NONE;
                 pressed = null;
                 invalidate();
                 if (desktop.moving()) {
-                    if (desktop.commit(x, y)) host.rememberRatio(window);
-                    host.changed(window.id, startWidth != window.width || startHeight != window.height);
+                    // Same displacement gate as the drag preview: a tap or micro-wiggle
+                    // on a top-parked window's caption is not snap intent (see MOVE above).
+                    boolean meaningfulDrag = dx * dx + dy * dy > 32f * 32f * dp * dp;
+                    boolean topRelease = topBarShown && shouldShowTopBar() && meaningfulDrag;
+                    if (topRelease) {
+                        // Releasing at the top keeps the non-modal Snap bar for a zone pick;
+                        // the window stays in its free position until a layout is chosen.
+                        desktop.cancel();
+                        host.preview(window.id);
+                        host.snapTopBar(true);
+                    } else {
+                        setTopBar(false);
+                        boolean committed = desktop.commit(x, y);
+                        if (committed) host.rememberRatio(window);
+                        host.changed(window.id, startWidth != window.width || startHeight != window.height);
+                        if (snapBefore == DesktopSession.Snap.NONE
+                                && desktop.snapped(window) != DesktopSession.Snap.NONE) host.snapped(window);
+                    }
                 } else if (target == hit(x, y)) {
                     if (target == Hit.MOVE) {
                         if (lastTap != 0 && event.getEventTime() - lastTap <= ViewConfiguration.getDoubleTapTimeout()
@@ -1359,16 +1510,25 @@ final class DesktopModeController implements StageModeController {
             info.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_CLICK);
             info.addAction(new AccessibilityNodeInfo.AccessibilityAction(R.id.desktop_window_menu,
                     desktop.pinned(window) ? "窗口菜单，已置顶" : "窗口菜单"));
-            info.addAction(new AccessibilityNodeInfo.AccessibilityAction(android.R.id.button1, "最小化"));
-            info.addAction(new AccessibilityNodeInfo.AccessibilityAction(android.R.id.button2,
-                    window.maximized() ? "还原" : "最大化"));
+            int count = captionButtonCount();
+            if (count >= 3)
+                info.addAction(new AccessibilityNodeInfo.AccessibilityAction(android.R.id.button1, "最小化"));
+            if (count >= 2)
+                info.addAction(new AccessibilityNodeInfo.AccessibilityAction(android.R.id.button2,
+                        window.maximized() ? "还原" : "最大化"));
             info.addAction(new AccessibilityNodeInfo.AccessibilityAction(android.R.id.button3, "关闭"));
         }
 
         @Override public boolean performAccessibilityAction(int action, Bundle args) {
             if (action == R.id.desktop_window_menu) activate(Hit.MENU);
-            else if (action == android.R.id.button1) activate(Hit.MINIMIZE);
-            else if (action == android.R.id.button2) activate(Hit.MAXIMIZE);
+            else if (action == android.R.id.button1) {
+                if (captionButtonCount() < 3) return false;
+                activate(Hit.MINIMIZE);
+            }
+            else if (action == android.R.id.button2) {
+                if (captionButtonCount() < 2) return false;
+                activate(Hit.MAXIMIZE);
+            }
             else if (action == android.R.id.button3) activate(Hit.CLOSE);
             else return super.performAccessibilityAction(action, args);
             return true;
@@ -1468,8 +1628,9 @@ final class DesktopModeController implements StageModeController {
                 c.drawLine(l + dp, barBottom + hair * .5f, r - dp, barBottom + hair * .5f, paint);
 
                 float unit = buttonWidth();
+                int count = captionButtonCount();
                 float centerX = handleX();
-                float textEnd = r - 3 * unit - 6 * dp;
+                float textEnd = r - count * unit - 6 * dp;
                 float textStart = centerX + HANDLE_HALF_DP * dp;
                 if (icon != null && textEnd - textStart >= 18 * dp) {
                     int side = Math.round(Math.min(18 * dp, titleH * .54f));
@@ -1517,16 +1678,18 @@ final class DesktopModeController implements StageModeController {
                 paint.setStyle(Paint.Style.STROKE);
                 paint.setStrokeWidth(1.5f * dp);
                 paint.setColor(ink);
-                c.drawLine(min - s, mid, min + s, mid, paint);
-                if (window.maximized()) {
-                    c.drawRoundRect(max - s, mid - .55f * s, max + .55f * s, mid + s, 1.4f * dp, 1.4f * dp, paint);
-                    framePath.rewind();
-                    framePath.moveTo(max - .45f * s, mid - s);
-                    framePath.lineTo(max + s, mid - s);
-                    framePath.lineTo(max + s, mid + .45f * s);
-                    c.drawPath(framePath, paint);
-                } else {
-                    c.drawRoundRect(max - s, mid - s, max + s, mid + s, 1.8f * dp, 1.8f * dp, paint);
+                if (count >= 3) c.drawLine(min - s, mid, min + s, mid, paint);
+                if (count >= 2) {
+                    if (window.maximized()) {
+                        c.drawRoundRect(max - s, mid - .55f * s, max + .55f * s, mid + s, 1.4f * dp, 1.4f * dp, paint);
+                        framePath.rewind();
+                        framePath.moveTo(max - .45f * s, mid - s);
+                        framePath.lineTo(max + s, mid - s);
+                        framePath.lineTo(max + s, mid + .45f * s);
+                        c.drawPath(framePath, paint);
+                    } else {
+                        c.drawRoundRect(max - s, mid - s, max + s, mid + s, 1.8f * dp, 1.8f * dp, paint);
+                    }
                 }
                 paint.setColor(hit == Hit.CLOSE ? 0xffffffff : ink);
                 c.drawLine(close - s, mid - s, close + s, mid + s, paint);
@@ -1558,13 +1721,13 @@ final class DesktopModeController implements StageModeController {
             }
             if (pressed == this && desktop.preview() != DesktopSession.Snap.NONE) {
                 float pr = desktop.preview() == DesktopSession.Snap.FULL ? 0f : DesktopSession.CORNER_DP * dp;
-                paint.setColor(0x2c7ec8ff);
+                paint.setColor(0x4d7ec8ff);
                 paint.setStyle(Paint.Style.FILL);
                 c.drawRoundRect(desktop.previewLeft(), desktop.previewTop(), desktop.previewRight(),
                         desktop.previewBottom(), pr, pr, paint);
                 paint.setStyle(Paint.Style.STROKE);
-                paint.setStrokeWidth(1.5f * dp);
-                paint.setColor(0xaa9ad8ff);
+                paint.setStrokeWidth(2.0f * dp);
+                paint.setColor(0xd09ad8ff);
                 c.drawRoundRect(desktop.previewLeft(), desktop.previewTop(), desktop.previewRight(),
                         desktop.previewBottom(), pr, pr, paint);
             }

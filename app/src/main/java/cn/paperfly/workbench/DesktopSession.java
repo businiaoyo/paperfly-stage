@@ -1,7 +1,8 @@
 package cn.paperfly.workbench;
 
+import cn.paperfly.workbench.model.DesktopSnapPolicy;
+import cn.paperfly.workbench.model.SnapTemplate;
 import cn.paperfly.workbench.model.WindowPreferences;
-
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -17,7 +18,36 @@ final class DesktopSession {
     static final int EDGE_RIGHT = 1 << 1;
     static final int EDGE_BOTTOM = 1 << 2;
     static final int EDGE_TOP = 1 << 3;
-    enum Snap { NONE, LEFT, RIGHT, FULL }
+    /** Type-safe index into {@link SnapTemplate}. Every slot's geometry lives in the template table. */
+    enum Snap {
+        NONE(null),
+        LEFT(SnapTemplate.LEFT),
+        RIGHT(SnapTemplate.RIGHT),
+        FULL(SnapTemplate.FULL),
+        QUAD_TL(SnapTemplate.QUAD_TL),
+        QUAD_TR(SnapTemplate.QUAD_TR),
+        QUAD_BL(SnapTemplate.QUAD_BL),
+        QUAD_BR(SnapTemplate.QUAD_BR),
+        THIRD_LEFT(SnapTemplate.THIRD_LEFT),
+        THIRD_MID(SnapTemplate.THIRD_MID),
+        THIRD_RIGHT(SnapTemplate.THIRD_RIGHT),
+        QUARTER_LEFT(SnapTemplate.QUARTER_LEFT),
+        HALF_MID(SnapTemplate.HALF_MID),
+        QUARTER_RIGHT(SnapTemplate.QUARTER_RIGHT),
+        LEFT_TOP_QUARTER(SnapTemplate.LEFT_TOP_QUARTER),
+        LEFT_BOTTOM_QUARTER(SnapTemplate.LEFT_BOTTOM_QUARTER),
+        RIGHT_TOP_QUARTER(SnapTemplate.RIGHT_TOP_QUARTER),
+        RIGHT_BOTTOM_QUARTER(SnapTemplate.RIGHT_BOTTOM_QUARTER),
+        TOP_HALF(SnapTemplate.TOP_HALF),
+        BOTTOM_HALF(SnapTemplate.BOTTOM_HALF),
+        TOP_LEFT_QUARTER(SnapTemplate.TOP_LEFT_QUARTER),
+        TOP_RIGHT_QUARTER(SnapTemplate.TOP_RIGHT_QUARTER),
+        BOTTOM_LEFT_QUARTER(SnapTemplate.BOTTOM_LEFT_QUARTER),
+        BOTTOM_RIGHT_QUARTER(SnapTemplate.BOTTOM_RIGHT_QUARTER);
+
+        final SnapTemplate.Slot slot;
+        Snap(SnapTemplate.Slot slot) { this.slot = slot; }
+    }
 
     /** Offset the round-rect outline top above y=0 so app top corners stay flush against the title bar. */
     static int bottomOnlyOutlineTop(float radius) {
@@ -60,6 +90,9 @@ final class DesktopSession {
         private boolean pendingAreaFit;
         private WindowPreferences.Ratio suspendedFree;
         private float minWidthDp, minHeightDp;
+        // Landscape slot remembered across a portrait migration so rotating back
+        // restores the user's original layout instead of leaving it rearranged.
+        private Snap prePortraitSnap;
         private Placement previous;
         boolean locked() { return locked; }
         boolean hasRatio() { return aspect > 0; }
@@ -138,10 +171,17 @@ final class DesktopSession {
     private boolean unsnapping;
     private int resizeEdges;
     private Snap preview = Snap.NONE;
+    /** When off, thirds and quadrants are disabled; original top-maximize and side-half zones stay. */
+    private boolean edgeSnapEnabled = true;
+    /** When on, the top-centre band is reserved for the layout picker instead of full maximize. */
+    private boolean pickerEnabled;
 
     Window get(String id) { return windows.get(id); }
+    /** Stack order snapshot for pickers and Snap Assist; never called on the drag hot path. */
+    ArrayList<Window> snapshot() { return new ArrayList<>(stack); }
     boolean fillsWorkArea(Window window) {
-        return window != null && (window.snap == Snap.FULL || (window.snap != Snap.NONE && !halvesFit()));
+        return window != null && (window.snap == Snap.FULL
+                || (window.snap != Snap.NONE && !slotFits(window.snap.slot)));
     }
     // Snapping temporarily overrides the locked content ratio. Drag the title to restore it.
     boolean canResize(Window window) {
@@ -204,6 +244,15 @@ final class DesktopSession {
         return true;
     }
     Snap preview() { return preview; }
+    void edgeSnapEnabled(boolean enabled) { this.edgeSnapEnabled = enabled; }
+    boolean edgeSnapEnabled() { return edgeSnapEnabled; }
+    void pickerEnabled(boolean enabled) { this.pickerEnabled = enabled; }
+    boolean pickerEnabled() { return pickerEnabled && snapEntryEnabled(); }
+
+    /** Geometry gate: one source of truth for picker entry, edge snapping and the menu. */
+    boolean snapEntryEnabled() {
+        return DesktopSnapPolicy.snapEntryEnabled(areaW, areaH, gap(), minWidth(), minHeight());
+    }
     // Keyboard focus follows activation order. Only the rendered Z order changes when pinned.
     boolean pinned(Window window) { return window != null && window == pinned; }
     void togglePin(Window window) {
@@ -242,6 +291,8 @@ final class DesktopSession {
 
     private boolean compactTitle;
     private boolean autoHideTaskbar;
+    private boolean portrait;
+    private SnapTemplate.Template prePortraitTemplate;
     private WindowPreferences.TaskbarHeight taskbarHeight;
     boolean compactTitle() { return compactTitle; }
 
@@ -283,6 +334,7 @@ final class DesktopSession {
         areaW = Math.max(1, width - margin * 2);
         areaH = Math.max(2, workH - margin * 2);
         title = Math.min(Math.round((compact ? 28 : TITLE_DP) * dp), areaH * .4f);
+        migrateOrientation(areaW < areaH);
         for (Window window : stack) {
             // A small overflow in portrait can project the whole close button offscreen
             // in landscape. Re-anchor the normal bounds, including later unsnap/restore.
@@ -305,6 +357,102 @@ final class DesktopSession {
                 remember(window);
             } else project(window);
         }
+        pruneActiveTemplate();
+    }
+
+    /** Only thirds and quarter-half-quarter have full-height left/right columns
+     *  narrower than the readable minimum on a portrait tablet. Instead of letting
+     *  project() silently turn every such window into a stacked full-screen pane
+     *  (which triggers the host's "应用方向调整失败" batch resize toast), move them
+     *  deterministically to the portrait top-half + bottom-quarters layout and
+     *  remember the landscape slot so rotating back restores the original layout. */
+    /** Orientation migration is geometry-driven, never hardcoded by template ID
+     *  or device class: when a rotation leaves a snapped slot unreadable, move it
+     *  to a portrait-safe top-half + bottom-quarters slot and remember the old
+     *  slot so rotating back restores the exact layout. Explicit re-snaps in
+     *  portrait clear this memory (see clearPortraitMemory). */
+    private void migrateOrientation(boolean nowPortrait) {
+        if (nowPortrait == portrait) return;
+        if (nowPortrait) {
+            // Only the full-height 3/4-column families have a dedicated portrait
+            // replacement (top-half + bottom quarters). On screens where even that
+            // replacement does not fit, keep the upstream full-area fallback.
+            SnapTemplate.Template safe = SnapTemplate.byId("top-half-bottom-quarters");
+            boolean migratedAny = false;
+            ArrayList<SnapTemplate.Slot> used = new ArrayList<>();
+            for (Window w : stack) {
+                if (!portraitMustMigrate(w.snap)) continue;
+                Snap assigned = Snap.NONE;
+                // Prefer the natural equivalent when free; otherwise take the next
+                // free slot of the portrait-safe template (quadrant/phone/mixed case).
+                Snap mapped = portraitEquivalent(w.snap);
+                if (mapped != w.snap && slotFits(mapped.slot) && !used.contains(mapped.slot)) {
+                    assigned = mapped;
+                } else if (safe != null) {
+                    for (SnapTemplate.Slot candidate : safe.slots) {
+                        Snap option = DesktopSnapLayoutPicker.snapFor(candidate);
+                        if (option != Snap.NONE && slotFits(candidate) && !used.contains(candidate)) {
+                            assigned = option;
+                            break;
+                        }
+                    }
+                }
+                if (assigned == Snap.NONE) continue;
+                used.add(assigned.slot);
+                w.prePortraitSnap = w.snap;
+                w.snap = assigned;
+                w.beforeMax = Snap.NONE;
+                migratedAny = true;
+            }
+            prePortraitTemplate = migratedAny ? activeTemplate : null;
+            if (migratedAny && activeTemplate != null && !templateAvailable(activeTemplate)
+                    && templateAvailable(safe)) {
+                activeTemplate = safe;
+            }
+        } else {
+            for (Window w : stack) {
+                if (w.prePortraitSnap != null) {
+                    w.snap = w.prePortraitSnap;
+                    w.prePortraitSnap = null;
+                    w.beforeMax = Snap.NONE;
+                }
+            }
+            if (prePortraitTemplate != null) {
+                activeTemplate = prePortraitTemplate;
+                prePortraitTemplate = null;
+            }
+        }
+        portrait = nowPortrait;
+    }
+
+    boolean portrait() { return portrait; }
+
+    /** Single source of truth for template availability on ANY screen size or
+     *  orientation: a template is usable only when every slot stays readable.
+     *  The picker's greyed cards and orientation migration both read this. */
+    boolean templateAvailable(SnapTemplate.Template template) {
+        return DesktopSnapPolicy.templateFits(
+                template, areaW, areaH, gap(), minWidth(), minHeight());
+    }
+
+    /** Whole-template migration check for full-height 3/4-column families: when
+     *  any slot of the family becomes unreadable after rotation, every window in
+     *  that family moves together so a three-slot layout never splits across two
+     *  templates. Other snaps keep the upstream narrow-screen full-area fallback. */
+    private boolean portraitMustMigrate(Snap snap) {
+        if (snap == null || snap == Snap.NONE || snap == Snap.FULL) return false;
+        if (portraitEquivalent(snap) == snap) return false;
+        SnapTemplate.Template family = templateForSlot(snap.slot);
+        return family != null && !templateAvailable(family);
+    }
+
+    /** Middle/left/right full-height slots become big top + two ~3:4 bottom
+     *  tiles in portrait; every target slot stays above the readable minimum. */
+    private static Snap portraitEquivalent(Snap snap) {
+        if (snap == Snap.THIRD_MID || snap == Snap.HALF_MID) return Snap.TOP_HALF;
+        if (snap == Snap.THIRD_LEFT || snap == Snap.QUARTER_LEFT) return Snap.BOTTOM_LEFT_QUARTER;
+        if (snap == Snap.THIRD_RIGHT || snap == Snap.QUARTER_RIGHT) return Snap.BOTTOM_RIGHT_QUARTER;
+        return snap;
     }
 
     Window add(String id) { return add(id, null); }
@@ -375,6 +523,7 @@ final class DesktopSession {
         desktopHidden.remove(id);
         stack.remove(window);
         reindex();
+        pruneActiveTemplate();
     }
 
     void reset() {
@@ -383,6 +532,8 @@ final class DesktopSession {
         pinned = null;
         stack.clear();
         windows.clear();
+        activeTemplate = null;
+        prePortraitTemplate = null;
     }
 
     void raise(Window window) {
@@ -407,6 +558,7 @@ final class DesktopSession {
         desktopHidden.clear();
         if (pinned == window) togglePin(window);
         window.minimized = true;
+        pruneActiveTemplate();
     }
 
     /** Windows-style Show Desktop: minimize all visible windows, or restore the last hidden set. */
@@ -421,6 +573,7 @@ final class DesktopSession {
                     window.minimized = true;
                 }
             }
+            pruneActiveTemplate();
             return !desktopHidden.isEmpty();
         }
         boolean restored = false;
@@ -448,36 +601,204 @@ final class DesktopSession {
     void toggleMax(Window window) {
         cancel();
         raise(window);
+        clearPortraitMemory(window);
         if (window.maximized()) window.snap = window.beforeMax;
         else {
             window.beforeMax = window.snap;
             window.snap = Snap.FULL;
         }
         project(window);
+        pruneActiveTemplate();
+    }
+
+    /** Drop the remembered pre-portrait slot once the user deliberately changes
+     *  this window's state, so rotating back cannot resurrect a stale layout. */
+    private static void clearPortraitMemory(Window window) {
+        if (window != null) window.prePortraitSnap = null;
     }
 
     /** Keyboard-friendly snap (e.g. Alt+Left/Right/Up) that stays within work area bounds. */
     boolean snap(Window window, Snap target) {
         if (window == null || target == null) return false;
+        if (target != Snap.FULL && !slotFits(target.slot)) return false;
         cancel();
         raise(window);
         if (target == Snap.FULL) {
             if (!window.maximized()) {
+                clearPortraitMemory(window);
                 window.beforeMax = window.snap;
                 window.snap = Snap.FULL;
                 project(window);
+                pruneActiveTemplate();
                 return true;
             }
             return false;
         }
-        if ((target == Snap.LEFT || target == Snap.RIGHT) && !halvesFit()) return false;
+        clearPortraitMemory(window);
         if (window.snap == target) {
             window.snap = Snap.NONE;
         } else {
             window.snap = target;
+            lockTemplateFor(target);
         }
         project(window);
+        pruneActiveTemplate();
         return true;
+    }
+
+    /** Absolute snap used by the layout picker; never toggles an already occupied slot. */
+    boolean snapTo(Window window, Snap target) {
+        return snapTo(window, target, null);
+    }
+
+    /** Template locked for the current layout group. Set once when a window snaps:
+     *  an explicit picker choice wins, otherwise the slot infers it once. Snap Assist
+     *  only reads this — it never re-guesses the template between fill rounds. */
+    private SnapTemplate.Template activeTemplate;
+
+    SnapTemplate.Template lastSnapTemplate() { return activeTemplate; }
+
+    /** Same as {@link #snapTo(Window, Snap)}, locking the template for this layout group. */
+    boolean snapTo(Window window, Snap target, SnapTemplate.Template pickedTemplate) {
+        if (window == null || target == null || target == Snap.NONE) return false;
+        if (target != Snap.FULL && !slotFits(target.slot)) return false;
+        cancel();
+        raise(window);
+        if (target != Snap.FULL) window.beforeMax = window.snap;
+        window.snap = target;
+        // An explicit re-snap in portrait supersedes the remembered landscape slot.
+        clearPortraitMemory(window);
+        if (pickedTemplate != null) {
+            activeTemplate = pickedTemplate;
+        } else {
+            lockTemplateFor(target);
+        }
+        project(window);
+        pruneActiveTemplate();
+        return true;
+    }
+
+    /** True while at least one live window still occupies a slot of the locked
+     *  template. An activeTemplate with no such anchor is a stale ghost: no
+     *  picker/assist surface may offer its slots once the layout is gone. */
+    boolean activeTemplateInUse() {
+        if (activeTemplate == null) return false;
+        for (Window w : stack) {
+            for (SnapTemplate.Slot slot : activeTemplate.slots) {
+                if (occupiesSlot(w, slot)) return true;
+            }
+        }
+        return false;
+    }
+
+    private void pruneActiveTemplate() {
+        if (activeTemplate != null && !activeTemplateInUse()) activeTemplate = null;
+    }
+
+    /** First live window occupying the exact slot, for picker replacement. */
+    Window occupantOf(SnapTemplate.Slot slot) {
+        if (slot == null) return null;
+        for (Window w : stack) {
+            if (occupiesSlot(w, slot)) return w;
+        }
+        return null;
+    }
+
+    /** Same lookup for a picker replacement, never returning the picked window itself. */
+    Window occupantOf(SnapTemplate.Slot slot, Window target) {
+        if (slot == null) return null;
+        for (Window w : stack) {
+            if (w != target && occupiesSlot(w, slot)) return w;
+        }
+        return null;
+    }
+
+    /** Give up a tiled slot without closing the window: it returns to its free
+     *  geometry so another window can take the slot in a picker replacement. */
+    void releaseForReplacement(Window window) {
+        if (window == null || window.snap == Snap.NONE) return;
+        clearPortraitMemory(window);
+        window.snap = Snap.NONE;
+        window.beforeMax = Snap.NONE;
+        project(window);
+        pruneActiveTemplate();
+    }
+
+    private void lockTemplateFor(Snap target) {
+        if (target == null || target == Snap.NONE || target == Snap.FULL) return;
+        if (!containsSlot(activeTemplate, target.slot)) {
+            activeTemplate = templateForSlot(target.slot);
+        }
+    }
+
+    private static boolean containsSlot(SnapTemplate.Template template, SnapTemplate.Slot slot) {
+        if (template == null || slot == null) return false;
+        for (SnapTemplate.Slot candidate : template.slots) {
+            if (sameSlotCoords(candidate, slot)) return true;
+        }
+        return false;
+    }
+
+    /** Deterministic Windows 11 layout family for an edge/corner snap. Avoids
+     *  scoring ambiguity when several templates share the same slot coordinates
+     *  (e.g. a corner drag implies quadrants, not a 2+1 split). */
+    private static SnapTemplate.Template templateForSlot(SnapTemplate.Slot slot) {
+        SnapTemplate.Template[] canonical = {
+                SnapTemplate.byId("halves"),
+                SnapTemplate.byId("rows"),
+                SnapTemplate.byId("quadrants"),
+                SnapTemplate.byId("thirds"),
+                SnapTemplate.byId("quarter-half-quarter")
+        };
+        for (SnapTemplate.Template template : canonical) {
+            if (containsSlot(template, slot)) return template;
+        }
+        for (SnapTemplate.Template template : SnapTemplate.TEMPLATES) {
+            if (containsSlot(template, slot)) return template;
+        }
+        return null;
+    }
+
+    Snap snapped(Window window) {
+        return window == null ? Snap.NONE : window.snap;
+    }
+
+    /** True when two slots describe the same physical region. Templates often use distinct
+     *  Slot objects for identical coordinates (e.g. QUAD_TL and TOP_LEFT_QUARTER), so object
+     *  identity is not enough. Deliberately NOT a geometric overlap test: a maximized window
+     *  (FULL = 0..1) would otherwise mark every slot of every template as occupied, and a
+     *  half-screen window would falsely mark a whole row slot as filled. */
+    boolean sameSlot(SnapTemplate.Slot a, SnapTemplate.Slot b) {
+        return sameSlotCoords(a, b);
+    }
+
+    private static boolean sameSlotCoords(SnapTemplate.Slot a, SnapTemplate.Slot b) {
+        if (a == null || b == null) return false;
+        if (a == b) return true;
+        final float eps = .001f;
+        return Math.abs(a.x0 - b.x0) <= eps && Math.abs(a.y0 - b.y0) <= eps
+                && Math.abs(a.x1 - b.x1) <= eps && Math.abs(a.y1 - b.y1) <= eps;
+    }
+
+    /** Single authoritative occupancy test for picker shading and Snap Assist.
+     *  Maximized (FULL) and free (NONE) windows are not part of any tiled slot. */
+    boolean occupiesSlot(Window w, SnapTemplate.Slot slot) {
+        if (w == null || w.minimized || slot == null) return false;
+        Snap snap = w.snap;
+        if (snap == null || snap == Snap.NONE || snap == Snap.FULL) return false;
+        if (!slotFits(snap.slot)) return false;
+        return sameSlot(slot, snap.slot);
+    }
+
+    /** Pixel bounds {left, top, right, bottom} of a template slot, for non-modal snap UI only. */
+    float[] slotBounds(SnapTemplate.Slot slot) {
+        float halfGap = gap() / 2;
+        return new float[]{
+                margin + slot.x0 * areaW + (slot.x0 > 0 ? halfGap : 0),
+                margin + slot.y0 * areaH + (slot.y0 > 0 ? halfGap : 0),
+                margin + slot.x1 * areaW - (slot.x1 < 1 ? halfGap : 0),
+                margin + slot.y1 * areaH - (slot.y1 < 1 ? halfGap : 0)
+        };
     }
 
     private float minWidth() { return Math.min(areaW, MIN_WIDTH_DP * dp); }
@@ -485,6 +806,9 @@ final class DesktopSession {
     private float minWidth(Window window) { return Math.min(areaW, window.minWidthDp * dp); }
     private float minHeight(Window window) { return Math.min(areaH, title + window.minHeightDp * dp); }
     private float gap() { return Math.round(8 * dp); }
+    boolean slotFits(SnapTemplate.Slot slot) {
+        return DesktopSnapPolicy.slotFits(slot, areaW, areaH, gap(), minWidth(), minHeight());
+    }
     private static float limit(float value, float min, float max) {
         return Math.max(min, Math.min(value, max));
     }
@@ -500,31 +824,39 @@ final class DesktopSession {
         window.h = .69f;
         window.snap = Snap.NONE;
         project(window);
+        pruneActiveTemplate();
     }
 
     private void project(Window window) {
         if (window.snap == Snap.NONE) {
             projectFree(window);
         } else if (window.snap == Snap.FULL) {
-            // Maximized windows fill the full viewport; the title bar overlays on demand
-            // without resizing the app canvas. Keep full height even behind a free window.
-            window.left = 0;
-            window.top = 0;
-            window.width = Math.max(1, sceneW);
-            window.height = Math.max(1, sceneH);
+            projectFull(window);
         } else {
-            boolean half = halvesFit();
-            if (!half) {
-                window.left = 0;
-                window.top = title;
-                window.width = Math.max(1, sceneW);
-                window.height = Math.max(1, workH - title);
+            SnapTemplate.Slot slot = window.snap.slot;
+            if (!slotFits(slot)) {
+                // A slot that cannot stay readable falls back to the full work area.
+                projectFull(window);
                 return;
             }
-            float width = halfWidth();
-            float x = window.snap == Snap.RIGHT ? areaW - width : 0;
-            position(window, margin + x, margin, width, areaH);
+            float halfGap = gap() / 2;
+            float left = margin + slot.x0 * areaW + (slot.x0 > 0 ? halfGap : 0);
+            float right = margin + slot.x1 * areaW - (slot.x1 < 1 ? halfGap : 0);
+            float top = margin + slot.y0 * areaH + (slot.y0 > 0 ? halfGap : 0);
+            float bottom = margin + slot.y1 * areaH - (slot.y1 < 1 ? halfGap : 0);
+            // Route through position()/setBounds so the caption pipeline stays identical
+            // to the original LEFT/RIGHT halves path.
+            position(window, left, top, right - left, bottom - top);
         }
+    }
+
+    private void projectFull(Window window) {
+        // Maximized windows fill the full viewport; the title bar overlays on demand
+        // without resizing the app canvas. Keep full height even behind a free window.
+        window.left = 0;
+        window.top = 0;
+        window.width = Math.max(1, sceneW);
+        window.height = Math.max(1, sceneH);
     }
 
     private void projectFree(Window window) {
@@ -617,6 +949,7 @@ final class DesktopSession {
         window.snap = Snap.NONE;
         window.beforeMax = Snap.NONE;
         project(window);
+        pruneActiveTemplate();
         window.left = limit(window.left, margin, margin + areaW - window.width);
         window.top = Math.min(window.top, margin + areaH - window.height);
         remember(window);
@@ -740,18 +1073,28 @@ final class DesktopSession {
         return true;
     }
 
-    private float halfWidth() { return (float) Math.floor((areaW - gap()) / 2); }
-    private boolean halvesFit() { return halfWidth() >= minWidth(); }
     float previewLeft() {
         if (preview == Snap.FULL) return 0;
-        return preview == Snap.RIGHT ? margin + areaW - halfWidth() : margin;
+        SnapTemplate.Slot slot = preview.slot;
+        return slot == null ? margin : margin + slot.x0 * areaW + (slot.x0 > 0 ? gap() / 2 : 0);
     }
     float previewRight() {
         if (preview == Snap.FULL) return sceneW;
-        return preview == Snap.LEFT ? margin + halfWidth() : margin + areaW;
+        SnapTemplate.Slot slot = preview.slot;
+        return slot == null ? margin + areaW
+                : margin + slot.x1 * areaW - (slot.x1 < 1 ? gap() / 2 : 0);
     }
-    float previewTop() { return preview == Snap.FULL ? 0 : margin; }
-    float previewBottom() { return preview == Snap.FULL ? sceneH : margin + areaH; }
+    float previewTop() {
+        if (preview == Snap.FULL) return 0;
+        SnapTemplate.Slot slot = preview.slot;
+        return slot == null ? margin : margin + slot.y0 * areaH + (slot.y0 > 0 ? gap() / 2 : 0);
+    }
+    float previewBottom() {
+        if (preview == Snap.FULL) return sceneH;
+        SnapTemplate.Slot slot = preview.slot;
+        return slot == null ? margin + areaH
+                : margin + slot.y1 * areaH - (slot.y1 < 1 ? gap() / 2 : 0);
+    }
 
     void begin(Window window, boolean resize, float x, float y) {
         begin(window, resize ? (EDGE_RIGHT | EDGE_BOTTOM) : EDGE_NONE, x, y);
@@ -809,11 +1152,44 @@ final class DesktopSession {
                     limit(Math.round(newHeight), minH, areaH));
         } else {
             setBounds(held, initialX + dx, initialY + dy, initialW, initialH);
-            float edge = 20 * dp;
-            preview = y < edge ? Snap.FULL
-                    : halvesFit() && x < edge ? Snap.LEFT
-                    : halvesFit() && x > sceneW - edge ? Snap.RIGHT : Snap.NONE;
+            float edge = 24 * dp;
+            float cornerH = workH * .15f;
+            // Edge zones preserve existing top->FULL and side->HALF behavior in their main
+            // bands, while reserving top outer sixths for thirds and side end bands for
+            // quadrants. Every target rectangle comes from SnapTemplate; no allocation.
+            // Geometry gate is per-slot via pick(): a slot that cannot host
+            // a readable window returns Snap.NONE, while usable slots (e.g.
+            // vertical "rows" on a narrow portrait phone) still work. Top-centre
+            // opens the picker of fitting templates; elsewhere at the top still
+            // maximizes (upstream baseline).
+            if (y < edge) {
+                // Use the window's own geometry, not the finger's grab offset on the title
+                // bar. Otherwise the same mirrored window position activates on one side
+                // only, depending on where the user happened to grab the title bar.
+                if (pickerEnabled && DesktopSnapTrigger.reservesTopCenter(
+                        held.left, held.width, held.top - title, sceneW, edge)) {
+                    preview = Snap.NONE;
+                } else if (edgeSnapEnabled && x < sceneW / 6f) preview = pick(Snap.THIRD_LEFT);
+                else if (edgeSnapEnabled && x > sceneW * 5f / 6f) preview = pick(Snap.THIRD_RIGHT);
+                // Outside the top-centre picker zone, dragging to the top always
+                // maximizes, regardless of whether the picker is enabled.
+                else preview = Snap.FULL;
+            } else if (x < edge) {
+                if (edgeSnapEnabled && y < cornerH) preview = pick(Snap.QUAD_TL);
+                else if (edgeSnapEnabled && y > workH - cornerH) preview = pick(Snap.QUAD_BL);
+                else preview = pick(Snap.LEFT);
+            } else if (x > sceneW - edge) {
+                if (edgeSnapEnabled && y < cornerH) preview = pick(Snap.QUAD_TR);
+                else if (edgeSnapEnabled && y > workH - cornerH) preview = pick(Snap.QUAD_BR);
+                else preview = pick(Snap.RIGHT);
+            } else {
+                preview = Snap.NONE;
+            }
         }
+    }
+
+    private Snap pick(Snap candidate) {
+        return slotFits(candidate.slot) ? candidate : Snap.NONE;
     }
 
     // Project the pointer delta onto the aspect diagonal. The opposite corner
@@ -871,7 +1247,9 @@ final class DesktopSession {
             held.snap = preview;
             project(held);
         }
+        if (sizeChanged || preview != Snap.NONE) clearPortraitMemory(held);
         boolean formChanged = held.snap != previousSnap;
+        pruneActiveTemplate();
         held = null;
         resizeEdges = EDGE_NONE;
         unsnapping = false;
