@@ -7,6 +7,7 @@ import android.graphics.Paint;
 import android.graphics.Typeface;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.GradientDrawable;
+import android.hardware.input.InputManager;
 import android.os.Build;
 import android.os.SystemClock;
 import android.text.InputType;
@@ -47,6 +48,7 @@ import java.util.Map;
  */
 public final class CompanionDeckView extends FrameLayout {
     public interface Actions {
+        void onCursorRescaled(float x, float y);
         void onCursorMove(float x, float y, boolean dragging);
         void onPrimaryClick(float x, float y);
         void onPrimaryDragStart(float x, float y, boolean mouse, int deviceId);
@@ -173,6 +175,9 @@ public final class CompanionDeckView extends FrameLayout {
         int slop = ViewConfiguration.get(context).getScaledTouchSlop();
         this.blackoutWake = new BlackoutWakeGesture(slop, density);
         this.trackpad = new TrackpadEngine(slop, density, new TrackpadEngine.Listener() {
+            @Override public void onCursorRescaled(float x, float y) {
+                actions.onCursorRescaled(x, y);
+            }
             @Override public void onCursorMoved(float x, float y, boolean dragging) {
                 actions.onCursorMove(x, y, dragging);
             }
@@ -321,6 +326,8 @@ public final class CompanionDeckView extends FrameLayout {
 
     @Override protected void onAttachedToWindow() {
         super.onAttachedToWindow();
+        inputManager = getContext().getSystemService(InputManager.class);
+        if (inputManager != null) inputManager.registerInputDeviceListener(devices, getHandler());
         WindowInsets rootInsets = getRootWindowInsets();
         if (rootInsets != null) applyInsets(rootInsets);
         requestApplyInsets();
@@ -331,12 +338,36 @@ public final class CompanionDeckView extends FrameLayout {
     @Override protected void onDetachedFromWindow() {
         cancelInput();
         removeCallbacks(dim);
+        if (inputManager != null) inputManager.unregisterInputDeviceListener(devices);
+        inputManager = null;
         super.onDetachedFromWindow();
         actions.onTouchpadVisibilityChanged();
     }
 
-    private static final int NO_MOUSE = Integer.MIN_VALUE;
-    private int pressedMouse = NO_MOUSE;
+    private final MousePress pressedMouse = new MousePress(this::cancelMousePress);
+
+    private void cancelMousePress() {
+        trackpad.onMouseHoverExit();
+        actions.onCancelSyntheticInput();
+    }
+
+    private InputManager inputManager;
+    private final InputManager.InputDeviceListener devices = new InputManager.InputDeviceListener() {
+        @Override public void onInputDeviceAdded(int id) {}
+        @Override public void onInputDeviceChanged(int id) {}
+        @Override public void onInputDeviceRemoved(int id) { pressedMouse.removed(id); }
+    };
+
+    @Override protected void onFocusChanged(boolean focused, int direction, android.graphics.Rect previous) {
+        super.onFocusChanged(focused, direction, previous);
+        if (!focused) pressedMouse.interrupt();
+    }
+
+    @Override public void onWindowFocusChanged(boolean focused) {
+        super.onWindowFocusChanged(focused);
+        if (!focused) pressedMouse.interrupt();
+    }
+
     private PointerIcon hiddenPointer;
     private int mouseLeft, mouseTop, mouseRight, mouseBottom;
 
@@ -359,14 +390,15 @@ public final class CompanionDeckView extends FrameLayout {
         if (!localMouse(event)) return super.dispatchGenericMotionEvent(event);
         if (privacyCurtainActive || reconnectNotice != null) return true;
         int action = event.getActionMasked();
+        pressedMouse.generic(event.getDeviceId(), action, event.getButtonState());
         if (action == MotionEvent.ACTION_BUTTON_PRESS || action == MotionEvent.ACTION_BUTTON_RELEASE) {
-            if (pressedMouse == event.getDeviceId()) {
+            if (pressedMouse.owns(event.getDeviceId())) {
                 actions.onCompanionMouse(event, trackpad.cursorX(), trackpad.cursorY());
             }
-        } else if (action == MotionEvent.ACTION_HOVER_EXIT && pressedMouse == NO_MOUSE) {
+        } else if (action == MotionEvent.ACTION_HOVER_EXIT && !pressedMouse.active()) {
             trackpad.onMouseHoverExit();
             actions.onCompanionMouse(event, trackpad.cursorX(), trackpad.cursorY());
-        } else if (pressedMouse == NO_MOUSE && (action == MotionEvent.ACTION_HOVER_MOVE
+        } else if (!pressedMouse.active() && (action == MotionEvent.ACTION_HOVER_MOVE
                 || action == MotionEvent.ACTION_HOVER_ENTER || action == MotionEvent.ACTION_SCROLL)) {
             if (positionMouse(event)) {
                 stopScroll();
@@ -402,15 +434,15 @@ public final class CompanionDeckView extends FrameLayout {
         int action = event.getActionMasked();
         if (action == MotionEvent.ACTION_DOWN) {
             cancelInput();
-            pressedMouse = event.getDeviceId();
-        } else if (pressedMouse != event.getDeviceId()) return;
+            pressedMouse.down(event.getDeviceId());
+        } else if (!pressedMouse.owns(event.getDeviceId())) return;
         if (action == MotionEvent.ACTION_CANCEL
                 || (action == MotionEvent.ACTION_UP && (event.getFlags() & MotionEvent.FLAG_CANCELED) != 0)
                 || !positionMouse(event)) {
             cancelInput();
             return;
         }
-        if (action == MotionEvent.ACTION_UP) pressedMouse = NO_MOUSE;
+        if (action == MotionEvent.ACTION_UP) pressedMouse.clear();
         // The phone receives this stream. Requesting unbuffered delivery on
         // the Presentation alone cannot release the phone's pending MOVEs.
         if (action == MotionEvent.ACTION_DOWN) requestUnbufferedDispatch(event);
@@ -426,7 +458,7 @@ public final class CompanionDeckView extends FrameLayout {
         if (BlackoutWakeGesture.shouldIsolateTouchFromCompanion(blackoutActive, false)) {
             return super.dispatchTouchEvent(event);
         }
-        if (pressedMouse != NO_MOUSE) cancelInput();
+        if (pressedMouse.active()) cancelInput();
         if (event.getActionMasked() == MotionEvent.ACTION_DOWN) trackpad.resetMouse();
         int action = event.getActionMasked();
         if (action == MotionEvent.ACTION_DOWN) {
@@ -463,7 +495,7 @@ public final class CompanionDeckView extends FrameLayout {
     }
 
     public void cancelInput() {
-        pressedMouse = NO_MOUSE;
+        pressedMouse.clear();
         blackoutWake.reset();
         trackpad.cancelAll();
         actions.onCancelSyntheticInput();
@@ -631,7 +663,7 @@ public final class CompanionDeckView extends FrameLayout {
     public void updateWorkspaceMode(WorkspaceMode mode) {
         if (mode == null) return;
         if (mode != activeWorkspaceMode) {
-            if (pressedMouse != NO_MOUSE) cancelInput();
+            if (pressedMouse.active()) cancelInput();
             else stopScroll();
             trackpad.onMouseHoverExit();
         }

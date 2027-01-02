@@ -20,6 +20,14 @@ public interface ExternalPointerTarget {
                 && deviceId == 0;
     }
 
+    static boolean nativeCursor(boolean direct, int id, int tool, int action, float x, float y,
+                                int width, int height) {
+        return direct && id > 0 && tool == MotionEvent.TOOL_TYPE_MOUSE
+                && x >= 0 && y >= 0 && x < width && y < height
+                && (action == MotionEvent.ACTION_HOVER_MOVE || action == MotionEvent.ACTION_DOWN
+                    || action == MotionEvent.ACTION_SCROLL);
+    }
+
     static boolean isMouse(MotionEvent event) {
         if (!event.isFromSource(InputDevice.SOURCE_MOUSE)) return false;
         int count = event.getPointerCount();
