@@ -196,7 +196,7 @@ final class WindowDpiSection {
                 for (int i = 0; i < tierCells.length; i++) {
                     boolean selected = i == selectedIndex;
                     tierCells[i].setSelected(selected);
-                    tierCells[i].setTextColor(selected ? WorkbenchTokens.INK : WorkbenchTokens.SECONDARY);
+                    tierCells[i].setTextColor(selected ? WorkbenchTokens.ON_ACCENT : WorkbenchTokens.SECONDARY);
                     tierCells[i].setBackground(WorkbenchUi.segment(c, selected, 9));
                 }
             }

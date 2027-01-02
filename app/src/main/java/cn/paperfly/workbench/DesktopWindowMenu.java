@@ -100,7 +100,7 @@ final class DesktopWindowMenu {
     }
 
     private static View ratioCell(Context c, Preset preset, boolean selected) {
-        int ink = selected ? WorkbenchTokens.INK : WorkbenchTokens.SECONDARY;
+        int ink = selected ? WorkbenchTokens.ON_ACCENT : WorkbenchTokens.SECONDARY;
         LinearLayout cell = WorkbenchUi.column(c);
         cell.setGravity(Gravity.CENTER);
         cell.setPadding(0, dp(c, 8), 0, dp(c, 7));
@@ -112,7 +112,7 @@ final class DesktopWindowMenu {
 
         FrameLayout icon = new FrameLayout(c);
         View outline = new View(c);
-        GradientDrawable shape = WorkbenchUi.shape(c, selected ? 0x16ffffff : 0x0cffffff, 3);
+        GradientDrawable shape = WorkbenchUi.shape(c, selected ? 0x1812151c : 0x0cffffff, 3);
         shape.setStroke(Math.max(1, dp(c, 1.3f)), ink);
         outline.setBackground(shape);
         int side = dp(c, 19);

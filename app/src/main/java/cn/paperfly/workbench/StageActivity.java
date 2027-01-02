@@ -8681,7 +8681,53 @@ public final class StageActivity extends Activity {
         },onBack);
         showWorkbenchDialog(notificationSettings.dialog);
     }
+    private boolean settingsPageSession;
+    private StageMorePanel.Tab moreSettingsTab=StageMorePanel.Tab.CONTROLS;
+    private int moreSettingsScrollY;
+    private View settingsSessionBackdrop;
+
+    private void ensureSettingsBackdrop(boolean externalHost){
+        android.view.ViewGroup target=externalHost?backdropHost:(android.view.ViewGroup)findViewById(android.R.id.content);
+        if(target==null)return;
+        if(settingsSessionBackdrop==null){
+            settingsSessionBackdrop=new View(this);
+            settingsSessionBackdrop.setBackgroundColor(WorkbenchTokens.PAGE_BG_BOTTOM);
+            settingsSessionBackdrop.setClickable(true);
+            settingsSessionBackdrop.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        }
+        // Always recompute Z from the actual target host context so it stays strictly below HostModalSurface (100dp).
+        settingsSessionBackdrop.setTranslationZ(HostModalSurface.backdropTranslationZ(target.getContext()));
+        if(settingsSessionBackdrop.getParent()!=target){
+            if(settingsSessionBackdrop.getParent() instanceof android.view.ViewGroup old){
+                old.removeView(settingsSessionBackdrop);
+            }
+            target.addView(settingsSessionBackdrop,new FrameLayout.LayoutParams(-1,-1));
+        }
+    }
+    private void removeSettingsBackdrop(){
+        if(settingsSessionBackdrop!=null&&settingsSessionBackdrop.getParent() instanceof android.view.ViewGroup parent){
+            parent.removeView(settingsSessionBackdrop);
+        }
+    }
+    private void endSettingsSession(){
+        settingsPageSession=false;
+        moreSettingsTab=StageMorePanel.Tab.CONTROLS;
+        moreSettingsScrollY=0;
+        removeSettingsBackdrop();
+    }
+    private void resetSettingsSessionIfIdle(){
+        if(!ending&&!paused&&!imagePicking&&!externalPicker&&backgroundPickReturn==null
+                &&activeDialog==null&&(appPanel==null||!appPanel.isShowing())){
+            endSettingsSession();
+        }
+    }
+
     private void showMoreSettings(View anchor){
+        moreSettingsTab=StageMorePanel.Tab.CONTROLS;
+        moreSettingsScrollY=0;
+        showMoreSettings(anchor,moreSettingsTab,moreSettingsScrollY);
+    }
+    private void showMoreSettings(View anchor,StageMorePanel.Tab initialTab,int initialScrollY){
         if(ending)return;
         AppWindow activeTarget=inputTarget();
         final AppWindow w=activeTarget!=null?activeTarget
@@ -8698,7 +8744,7 @@ public final class StageActivity extends Activity {
         StageSettingsSpec.Summary summary=new StageSettingsSpec.Summary(
                 floatingHubConfig,opts,floatingControlsMode(),
                 screenOnMode,android.os.Build.VERSION.SDK_INT,powerOverlayEnabled,touchGesturesEnabled);
-        Runnable returnToMore=()->showMoreSettings(anchor);
+        Runnable returnToMore=()->showMoreSettings(anchor,moreSettingsTab,moreSettingsScrollY);
         StageMenuNavigator.Parent settingsParent=new StageMenuNavigator.Parent("全部设置",returnToMore);
         showWorkbenchDialog(StageMorePanel.create(this,externalStageActive()?null:anchor,current.moreRows(),summary,new StageMorePanel.Actions(){
             public void startup(){showWorkbenchDialog(StageSystemSettings.startup(StageActivity.this,settingsParent));}
@@ -8769,7 +8815,10 @@ public final class StageActivity extends Activity {
                 };
             }
             public void shortcuts(){showShortcuts(anchor,returnToMore);}
-        },()->windowMenu(anchor)));
+        },()->windowMenu(anchor),initialTab,initialScrollY,(leavingTab,leavingScrollY)->{
+            moreSettingsTab=leavingTab==null?StageMorePanel.Tab.CONTROLS:leavingTab;
+            moreSettingsScrollY=Math.max(0,leavingScrollY);
+        }));
     }
     private void backToStage(){
         if(!parallelMode()||ending||paused||stopped||switchingDefinition||activeDialog!=null)return;
@@ -10319,6 +10368,7 @@ public final class StageActivity extends Activity {
         railActivity.invalidate();keyboard.release(service,session);stopAnimation();main.removeCallbacks(armRailDrag);loads.clear(android.os.SystemClock.uptimeMillis());main.removeCallbacks(loadTick);main.removeCallbacks(memoryTick);stopPowerSampling();saveState();if(persistence!=null)persistence.flushCurrent();
         if(sceneDiagnostics!=null)sceneDiagnostics.flush();
         if(activeDialog!=null&&activeDialog.isShowing())activeDialog.dismiss();
+        endSettingsSession();
         for(AppWindow w:windows){
             if(w.inputResize!=null)w.inputResize.obsolete=true;
             w.cancelTouch();w.resetWakeState();w.pendingPhysicalReturn=false;w.releaseMirror();
@@ -10866,6 +10916,7 @@ public final class StageActivity extends Activity {
         if(desktopMode()&&desktopController!=null)desktopController.setTrayActive(true);
         syncDesktopTrayMonitors();
         if(externalDisplay!=null)externalDisplay.setActive(true);
+        if(settingsPageSession)main.post(this::resetSettingsSessionIfIdle);
         registerDefaultImeObserver();
         unregisterScreenOffUnlockReceiver();
         refreshRatePolicy.onInteraction(SystemClock.uptimeMillis());
@@ -11613,6 +11664,7 @@ public final class StageActivity extends Activity {
         }
     }
     @Override protected void onDestroy(){
+        removeSettingsBackdrop();
         releasePictureExitFrame();
         if(entryStatus!=null)entryStatus.clear();
         main.removeCallbacks(pinFocusTimeout);
@@ -13848,9 +13900,35 @@ public final class StageActivity extends Activity {
         secureWindowBanner.hide();
         imeCompatBanner.hide();
         dismissDockInteraction();
-        if(dialog instanceof WorkbenchDialog){
-            if(externalStageActive()&&!preferLocalPhone)((WorkbenchDialog)dialog).preferHostSurface(backdropHost);
-            else ((WorkbenchDialog)dialog).preferHostSurface();
+        boolean wasSettingsSession=settingsPageSession;
+        boolean useExternalHost=externalStageActive()&&!preferLocalPhone;
+        if(dialog instanceof WorkbenchDialog wd){
+            if(wd.isFullCanvasPage()){
+                settingsPageSession=true;
+                ensureSettingsBackdrop(useExternalHost);
+                if(wasSettingsSession)wd.setOpaqueTransition(true);
+                wd.setDirectCloseListener(this::removeSettingsBackdrop);
+            }else if(dialog==stageMenuDialog){
+                endSettingsSession();
+            }else if(settingsPageSession&&wd.canHostAsSettingsSubPage()){
+                wd.settingsSubPage();
+                ensureSettingsBackdrop(useExternalHost);
+                wd.setOpaqueTransition(true);
+                wd.setDirectCloseListener(this::removeSettingsBackdrop);
+            }
+            if(useExternalHost)wd.preferHostSurface(backdropHost);
+            else wd.preferHostSurface();
+        }else if(dialog instanceof AppPanel ap){
+            if(settingsPageSession&&ap.isSettingsSubPicker()){
+                ensureSettingsBackdrop(useExternalHost);
+                ap.settingsSubPage("底部 Dock 栏");
+                if(!useExternalHost)ap.preferHostSurface();
+                appPanel=ap;
+            }
+            if(useExternalHost){
+                externalPresenter.preparePicker(ap);
+                appPanel=ap;
+            }
         }
         dialogNavGeneration++;
         if(floatingHub!=null&&floatingHub.isExpanded())floatingHub.collapse();
@@ -13860,6 +13938,13 @@ public final class StageActivity extends Activity {
         if(externalPresenter!=null)externalPresenter.syncDragPriority();
         dialog.setOnDismissListener(d->{
             if(activeDialog==dialog)activeDialog=null;
+            if(appPanel==dialog)appPanel=null;
+            if(settingsPageSession&&activeDialog==null){
+                View decor=getWindow()==null?null:getWindow().getDecorView();
+                Runnable check=()->main.post(this::resetSettingsSessionIfIdle);
+                if(decor!=null)decor.post(check);
+                else check.run();
+            }
             if(spatialWindowMenu==dialog)spatialWindowMenu=null;
             if(windowActionMenu==dialog)windowActionMenu=null;
             if(desktopWindowMenu==dialog){
@@ -13884,7 +13969,11 @@ public final class StageActivity extends Activity {
             scheduleDesktopTrayMemory();
             updateDockHold();
             recoverAfterDialog();
-        });dialog.show();backGesture.watchDialog(dialog);focusPicker();updateDockHold();
+        });dialog.show();backGesture.watchDialog(dialog);
+        if(dialog instanceof AppPanel ap&&ap.inHost()&&imeLayer!=null&&externalPresenter!=null&&!externalPresenter.editingCompanionText()){
+            imeLayer.rebind(()->{if(!ending&&!paused&&!stopped&&activeDialog==null)focusCurrent();});
+        }
+        focusPicker();updateDockHold();
     }
     private void manageWorkspaces(){manageWorkspaces(null,null,null);}
     private void manageWorkspaces(View anchor,Runnable onBack,String backLabel){
@@ -14028,7 +14117,7 @@ public final class StageActivity extends Activity {
         backgroundPickReturn=onReturn;
         externalPicker=true;imagePicking=true;Intent intent=new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("image/*").addCategory(Intent.CATEGORY_OPENABLE)
                 .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
-        try{startActivityForResult(intent,501);}catch(Exception e){backgroundPickReturn=null;externalPicker=false;imagePicking=false;Toast.makeText(this,"无法打开图片选择器",Toast.LENGTH_LONG).show();}
+        try{startActivityForResult(intent,501);}catch(Exception e){backgroundPickReturn=null;externalPicker=false;imagePicking=false;resetSettingsSessionIfIdle();Toast.makeText(this,"无法打开图片选择器",Toast.LENGTH_LONG).show();}
     }
     @Override protected void onActivityResult(int request,int result,Intent data){
         super.onActivityResult(request,result,data);if(request!=501)return;externalPicker=false;imagePicking=false;
@@ -14045,8 +14134,12 @@ public final class StageActivity extends Activity {
             main.post(()->{
                 if(!ending&&!switchingDefinition&&!paused&&!stopped&&activeDialog==null&&navGen==dialogNavGeneration){
                     returnAction.run();
+                }else if(activeDialog==null){
+                    endSettingsSession();
                 }
             });
+        }else if(activeDialog==null){
+            endSettingsSession();
         }
     }
     private void applyDefinition(WorkspaceDefinition definition){
@@ -14054,6 +14147,7 @@ public final class StageActivity extends Activity {
         if(ending||switchingDefinition)return;
         uriCommandGeneration++;uriRecents.cancel();
         backgroundPickReturn=null;
+        endSettingsSession();
         if(sceneDiagnostics!=null)sceneDiagnostics.flush();
         hyperResize.cancel();
         scrollLink.clear();

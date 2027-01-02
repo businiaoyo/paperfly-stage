@@ -108,12 +108,17 @@ final class WorkbenchUi {
     static ImageButton iconButton(Context c,WorkbenchIcon.Kind kind,String label){ImageButton b=new ImageButton(c);b.setImageDrawable(new WorkbenchIcon(kind,INK));b.setScaleType(ImageView.ScaleType.FIT_CENTER);b.setPadding(dp(c,12),dp(c,12),dp(c,12),dp(c,12));b.setBackground(touch(c,0,24));b.setContentDescription(label);b.setTooltipText(label);HostPointerIcons.setHand(b);return b;}
     static Button button(Context c,String label,boolean primary){Button b=new Button(c);b.setText(label);b.setTextSize(14);b.setAllCaps(false);b.setIncludeFontPadding(false);b.setGravity(Gravity.CENTER);b.setTextColor(primary?ON_ACCENT:INK);b.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));b.setPadding(dp(c,14),dp(c,10),dp(c,14),dp(c,10));b.setMinHeight(dp(c,48));b.setMinimumHeight(dp(c,48));b.setMinWidth(0);b.setMinimumWidth(0);b.setStateListAnimator(null);b.setBackground(keycap(c,primary,14));HostPointerIcons.setHand(b);return b;}
     static LinearLayout row(Context c,WorkbenchIcon.Kind glyph,String label,String detail,boolean arrow,boolean danger){
-        LinearLayout row=new LinearLayout(c);row.setGravity(Gravity.CENTER_VERTICAL);row.setPadding(dp(c,14),dp(c,12),dp(c,14),dp(c,12));row.setMinimumHeight(dp(c,56));row.setBackground(touch(c,0,14));
-        if(glyph!=null)row.addView(icon(c,glyph,danger?DANGER:INK),new LinearLayout.LayoutParams(dp(c,22),dp(c,22)));
-        LinearLayout words=column(c);TextView title=text(c,label,15,danger?DANGER:INK);title.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));words.addView(title);
-        if(detail!=null&&!detail.isEmpty()){TextView subtitle=text(c,detail,12,MUTED);subtitle.setPadding(0,dp(c,4),0,0);subtitle.setMaxLines(2);subtitle.setEllipsize(android.text.TextUtils.TruncateAt.END);words.addView(subtitle);}
+        return row(c,glyph,label,detail,arrow,danger,false);
+    }
+    static LinearLayout row(Context c,WorkbenchIcon.Kind glyph,String label,String detail,boolean arrow,boolean danger,boolean selected){
+        int fg=selected?WorkbenchTokens.ON_ACCENT:(danger?DANGER:INK);
+        int subFg=selected?WorkbenchTokens.ON_ACCENT_SUB:MUTED;
+        LinearLayout row=new LinearLayout(c);row.setGravity(Gravity.CENTER_VERTICAL);row.setPadding(dp(c,14),dp(c,12),dp(c,14),dp(c,12));row.setMinimumHeight(dp(c,56));row.setBackground(selected?option(c,true,14):touch(c,0,14));
+        if(glyph!=null)row.addView(icon(c,glyph,fg),new LinearLayout.LayoutParams(dp(c,22),dp(c,22)));
+        LinearLayout words=column(c);TextView title=text(c,label,15,fg);title.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));words.addView(title);
+        if(detail!=null&&!detail.isEmpty()){TextView subtitle=text(c,detail,12,subFg);subtitle.setPadding(0,dp(c,4),0,0);subtitle.setMaxLines(2);subtitle.setEllipsize(android.text.TextUtils.TruncateAt.END);words.addView(subtitle);}
         LinearLayout.LayoutParams wl=new LinearLayout.LayoutParams(0,-2,1);wl.leftMargin=dp(c,glyph==null?0:14);row.addView(words,wl);
-        if(arrow){LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(dp(c,16),dp(c,16));lp.leftMargin=dp(c,8);row.addView(icon(c,WorkbenchIcon.Kind.NEXT,MUTED),lp);}
+        if(arrow){LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(dp(c,16),dp(c,16));lp.leftMargin=dp(c,8);row.addView(icon(c,WorkbenchIcon.Kind.NEXT,subFg),lp);}
         row.setFocusable(true);HostPointerIcons.setHand(row);return row;
     }
     static LinearLayout menuRow(Context c,WorkbenchIcon.Kind glyph,String label,boolean danger){

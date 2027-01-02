@@ -89,7 +89,8 @@ final class ParallelLayoutPicker {
                     card.setContentDescription(preset.label + (selected ? "，当前布局" : ""));
                     ThumbnailView thumb = new ThumbnailView(c, preset, selected);
                     card.addView(thumb, new LinearLayout.LayoutParams(WorkbenchUi.dp(c, 74), WorkbenchUi.dp(c, 48)));
-                    TextView label = WorkbenchUi.text(c, preset.label, 12, WorkbenchUi.INK);
+                    TextView label = WorkbenchUi.text(c, preset.label, 12,
+                            selected ? WorkbenchTokens.ON_ACCENT : WorkbenchUi.INK);
                     label.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
                     label.setGravity(Gravity.CENTER);
                     label.setSingleLine(true);
@@ -125,11 +126,11 @@ final class ParallelLayoutPicker {
             layout = new ParallelLayout(simW, simH, 2f, preset.tileCount, fractions, ParallelLayout.PAIR_AUTO, preset);
             framePaint.setStyle(Paint.Style.STROKE);
             framePaint.setStrokeWidth(WorkbenchUi.dp(context, 1));
-            framePaint.setColor(selected ? 0x58ffffff : 0x26ffffff);
+            framePaint.setColor(selected ? 0x7812151c : 0x26ffffff);
             tilePaint.setStyle(Paint.Style.FILL);
-            tilePaint.setColor(selected ? 0x78f2f4f7 : 0x38e0e4ea);
+            tilePaint.setColor(selected ? 0x7812151c : 0x38e0e4ea);
             primaryTilePaint.setStyle(Paint.Style.FILL);
-            primaryTilePaint.setColor(selected ? 0xdcf2f4f7 : 0x62e0e4ea);
+            primaryTilePaint.setColor(selected ? 0xd812151c : 0x62e0e4ea);
         }
 
         @Override protected void onDraw(Canvas canvas) {

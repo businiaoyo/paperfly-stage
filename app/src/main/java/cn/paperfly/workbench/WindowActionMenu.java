@@ -402,7 +402,7 @@ final class WindowActionMenu {
             boolean selected = Math.abs(width.current() - value) < .025f;
             TextView cell = text(names[i], 12);
             cell.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
-            cell.setTextColor(selected ? WorkbenchTokens.INK : WorkbenchTokens.SECONDARY);
+            cell.setTextColor(selected ? WorkbenchTokens.ON_ACCENT : WorkbenchTokens.SECONDARY);
             cell.setBackground(WorkbenchUi.segment(c, selected, 9));
             cell.setOnClickListener(v -> run(() -> actions.setWidth(value)));
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(c, 34), 1);
@@ -476,7 +476,7 @@ final class WindowActionMenu {
                     choice.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
                     boolean selected = option.selected(actions.displayMode());
                     if (selected) ratioRef[0] = option.label;
-                    choice.setTextColor(selected ? WorkbenchTokens.INK : WorkbenchTokens.SECONDARY);
+                    choice.setTextColor(selected ? WorkbenchTokens.ON_ACCENT : WorkbenchTokens.SECONDARY);
                     choice.setBackground(WorkbenchUi.segment(c, selected, 9));
                     choice.setOnClickListener(v -> run(() -> actions.setDisplayMode(option.mode)));
                     LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(c, 34), 1);

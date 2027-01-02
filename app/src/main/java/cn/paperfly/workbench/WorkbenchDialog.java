@@ -24,7 +24,13 @@ final class WorkbenchDialog extends Dialog {
         void onMetrics(int usableWidthPx, int usableHeightPx, Insets pad);
     }
     private int verticalMarginDp=16;
+    private boolean panelSurfaceMode;
     private boolean fullCanvasPage;
+    private boolean settingsSubPageMode;
+    private boolean opaqueTransition;
+    private Runnable directCloseListener;
+    private TextView subPageBackLabel;
+    private View subPageHeaderDivider;
     private FullCanvasMetricsListener fullCanvasMetricsListener;
     private View anchor;
     private boolean centerAnchor,centerBelowAnchor;
@@ -65,7 +71,7 @@ final class WorkbenchDialog extends Dialog {
         close.setImageDrawable(new WorkbenchIcon(WorkbenchIcon.Kind.CLOSE,WorkbenchTokens.SECONDARY));
         close.setPadding(dp(14),dp(14),dp(14),dp(14));
         close.setBackground(new android.graphics.drawable.InsetDrawable(WorkbenchUi.touch(c,WorkbenchTokens.ELEVATED,999),dp(5)));
-        close.setOnClickListener(v->dismiss());
+        close.setOnClickListener(v->closeDirectly());
         heading.addView(close,new LinearLayout.LayoutParams(dp(44),dp(44)));panel.addView(heading);
         stickyHeader=WorkbenchUi.column(c);stickyHeader.setVisibility(View.GONE);panel.addView(stickyHeader,new LinearLayout.LayoutParams(-1,-2));
         FrameLayout scrollContainer=new FrameLayout(c);
@@ -105,6 +111,20 @@ final class WorkbenchDialog extends Dialog {
     }
     private void showParent(String label){
         boolean visible = label != null;
+        if (settingsSubPageMode) {
+            backButton.setVisibility(View.GONE);
+            breadcrumbView.setVisibility(View.GONE);
+            if (subPageBackLabel != null) {
+                View pill = (View) subPageBackLabel.getParent();
+                pill.setVisibility(visible ? View.VISIBLE : View.GONE);
+                if (visible) {
+                    subPageBackLabel.setText(label);
+                    pill.setContentDescription("返回" + label);
+                    pill.setTooltipText("返回" + label);
+                }
+            }
+            return;
+        }
         backButton.setVisibility(visible ? View.VISIBLE : View.GONE);
         breadcrumbView.setVisibility(visible ? View.VISIBLE : View.GONE);
         if (!visible) return;
@@ -120,7 +140,86 @@ final class WorkbenchDialog extends Dialog {
         close.setTooltipText("关闭"+title);
         showParent(parent);
     }
-    WorkbenchDialog panelSurface(){heading.setVisibility(View.VISIBLE);return this;}
+    WorkbenchDialog panelSurface(){panelSurfaceMode=true;heading.setVisibility(View.VISIBLE);return this;}
+    boolean isFullCanvasPage(){return fullCanvasPage;}
+    boolean canHostAsSettingsSubPage(){return panelSurfaceMode&&!fullCanvasPage&&navigation.hasParent()&&!hasEditor(panel);}
+    void setOpaqueTransition(boolean value){opaqueTransition=value;if(hostSurface!=null)hostSurface.setOpaqueTransition(value);}
+    void setDirectCloseListener(Runnable listener){directCloseListener=listener;}
+    void closeDirectly(){if(directCloseListener!=null)directCloseListener.run();dismiss();}
+    /** Keep Level-2/3 settings continuous inside the exact same full-screen opaque Settings framework. */
+    WorkbenchDialog settingsSubPage(){
+        if(settingsSubPageMode)return this;
+        settingsSubPageMode=true;
+        fullCanvasPage=true;
+        Context c=getContext();
+        panel.setPadding(0,0,0,0);
+        panel.setClipToOutline(false);
+        panel.setBackground(new android.graphics.drawable.GradientDrawable(
+                android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{WorkbenchTokens.PAGE_BG_TOP,WorkbenchTokens.PAGE_BG_BOTTOM}));
+        bottomScrollFade.setBackground(new android.graphics.drawable.GradientDrawable(
+                android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{0x000d0f15,0xc00d0f15}));
+        Window w=getWindow();
+        if(w!=null){w.setDimAmount(0f);w.setElevation(0f);}
+        if(hostSurface!=null)hostSurface.setFullCanvas(true);
+
+        // Match StageMorePanel's top bar: [‹ parentTitle] pill + 17.5sp title + 36dp circle [✕]
+        backButton.setVisibility(View.GONE);
+        breadcrumbView.setVisibility(View.GONE);
+        String parentTitle=navigation.parentTitle();
+        LinearLayout backPill=new LinearLayout(c);
+        backPill.setGravity(Gravity.CENTER);
+        backPill.setMinimumHeight(dp(34));
+        backPill.setPadding(dp(10),dp(4),dp(12),dp(4));
+        backPill.setBackground(WorkbenchUi.touchBorder(c,WorkbenchTokens.GROUP,WorkbenchTokens.HAIRLINE,999));
+        backPill.setFocusable(true);
+        HostPointerIcons.setHand(backPill);
+        backPill.addView(WorkbenchUi.icon(c,WorkbenchIcon.Kind.BACK,WorkbenchTokens.INK),
+                new LinearLayout.LayoutParams(dp(14),dp(14)));
+        subPageBackLabel=WorkbenchUi.text(c,parentTitle==null?"返回":parentTitle,12.5f,WorkbenchTokens.INK);
+        subPageBackLabel.setTypeface(android.graphics.Typeface.create("sans-serif-medium",android.graphics.Typeface.NORMAL));
+        LinearLayout.LayoutParams btlp=new LinearLayout.LayoutParams(-2,-2);
+        btlp.setMarginStart(dp(4));
+        backPill.addView(subPageBackLabel,btlp);
+        backPill.setContentDescription("返回"+(parentTitle==null?"上一级":parentTitle));
+        backPill.setTooltipText("返回"+(parentTitle==null?"上一级":parentTitle));
+        backPill.setOnClickListener(v->onBackPressed());
+        LinearLayout.LayoutParams blp=new LinearLayout.LayoutParams(-2,-2);
+        blp.setMarginEnd(dp(10));
+        heading.addView(backPill,0,blp);
+        if(parentTitle==null)backPill.setVisibility(View.GONE);
+
+        name.setTextSize(17.5f);
+        name.setSingleLine();
+        name.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        close.setPadding(dp(11),dp(11),dp(11),dp(11));
+        close.setBackground(WorkbenchUi.touchBorder(c,WorkbenchTokens.GROUP,WorkbenchTokens.HAIRLINE,999));
+        close.setContentDescription("回到工作台");
+        close.setTooltipText("回到工作台");
+        close.setLayoutParams(new LinearLayout.LayoutParams(dp(36),dp(36)));
+
+        subPageHeaderDivider=new View(c);
+        subPageHeaderDivider.setBackgroundColor(WorkbenchTokens.HAIRLINE);
+        int headingIndex=panel.indexOfChild(heading);
+        panel.addView(subPageHeaderDivider,headingIndex+1,new LinearLayout.LayoutParams(-1,Math.max(1,dp(.75f))));
+
+        fullCanvasMetricsListener=(usableW,usableH,pad)->{
+            if(panel.getPaddingLeft()!=pad.left||panel.getPaddingTop()!=pad.top
+                    ||panel.getPaddingRight()!=pad.right||panel.getPaddingBottom()!=pad.bottom){
+                panel.setPadding(pad.left,pad.top,pad.right,pad.bottom);
+            }
+            float density=Math.max(1f,c.getResources().getDisplayMetrics().density);
+            boolean wide=Math.round(usableW/density)>=640;
+            boolean compactH=Math.round(usableH/density)<460;
+            heading.setPadding(dp(wide?20:14),dp(compactH?8:(wide?14:12)),dp(wide?18:12),dp(compactH?6:(wide?12:10)));
+            int sidePad=wide?Math.max(dp(24),(usableW-dp(780))/2):dp(12);
+            body.setPadding(sidePad,dp(compactH?6:(wide?14:8)),sidePad,dp(compactH?12:20));
+            stickyHeader.setPadding(sidePad,0,sidePad,0);
+            footer.setPadding(sidePad,dp(compactH?6:10),sidePad,dp(compactH?8:14));
+        };
+        return this;
+    }
     /** Independent edge-to-edge full-screen page mode for "全部设置" (opaque canvas, zero peeking workbench). */
     WorkbenchDialog fullCanvasPage(){
         fullCanvasPage=true;
@@ -159,6 +258,24 @@ final class WorkbenchDialog extends Dialog {
         LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-2,dp(40));
         lp.rightMargin=dp(10);
         heading.addView(button,heading.getChildCount()-1,lp);
+    }
+    /** In-place header action pill that keeps the dialog/sub-page open and preserves vertical space in landscape. */
+    void headingActionLive(String label,String description,Runnable action){
+        Context c=getContext();
+        TextView pill=WorkbenchUi.text(c,label,12.5f,WorkbenchTokens.SECONDARY);
+        pill.setTypeface(android.graphics.Typeface.create("sans-serif-medium",android.graphics.Typeface.NORMAL));
+        pill.setGravity(Gravity.CENTER);
+        pill.setMinimumHeight(dp(34));
+        pill.setPadding(dp(12),dp(4),dp(12),dp(4));
+        pill.setBackground(WorkbenchUi.touchBorder(c,WorkbenchTokens.GROUP,WorkbenchTokens.HAIRLINE,999));
+        pill.setFocusable(true);
+        pill.setContentDescription(description);
+        pill.setTooltipText(description);
+        HostPointerIcons.setHand(pill);
+        pill.setOnClickListener(v->action.run());
+        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-2,dp(34));
+        lp.rightMargin=dp(8);
+        heading.addView(pill,heading.getChildCount()-1,lp);
     }
     WorkbenchDialog customSurface(android.graphics.drawable.Drawable background){panel.setBackground(background);return this;}
     WorkbenchDialog menuSurface(){return menuSurface(WorkbenchUi.menuPanel(getContext(),WorkbenchTokens.PANEL_RADIUS),false);}
@@ -442,10 +559,10 @@ final class WorkbenchDialog extends Dialog {
         return activity instanceof StageActivity stage && stage.forwardDialogMouse(event,generic);
     }
 
-    void preferHostSurface(){if(!hasEditor(panel)){hostSurface=new HostModalSurface(activity,panel,this::dismiss,this::fit);if(fullCanvasPage)hostSurface.setFullCanvas(true);}}
+    void preferHostSurface(){if(!hasEditor(panel)){hostSurface=new HostModalSurface(activity,panel,this::dismiss,this::fit);if(fullCanvasPage)hostSurface.setFullCanvas(true);if(opaqueTransition)hostSurface.setOpaqueTransition(true);}}
     void preferHostSurface(android.widget.FrameLayout targetHost){
         if(targetHost==null){preferHostSurface();return;}
-        if(!hasEditor(panel)){hostSurface=new HostModalSurface(targetHost,activity.getCurrentFocus(),panel,this::dismiss,this::fit);if(fullCanvasPage)hostSurface.setFullCanvas(true);}
+        if(!hasEditor(panel)){hostSurface=new HostModalSurface(targetHost,activity.getCurrentFocus(),panel,this::dismiss,this::fit);if(fullCanvasPage)hostSurface.setFullCanvas(true);if(opaqueTransition)hostSurface.setOpaqueTransition(true);}
     }
     private static boolean hasEditor(View view){
         if(view instanceof EditText)return true;
@@ -523,6 +640,73 @@ final class WorkbenchDialog extends Dialog {
     /** Dismiss a temporary in-panel choice before leaving the host dialog. */
     void inlineBackAction(Runnable action){navigation.inline(action);}
     void scrollToStart(){scrollView.scrollTo(0,0);}
+    int scrollY(){return scrollView==null?0:Math.max(0,scrollView.getScrollY());}
+    /** Restores scroll position synchronously before the first visible draw, surviving late inset layout passes. */
+    void restoreScrollBeforeDraw(int targetScrollY){
+        if(scrollView==null||targetScrollY<=0)return;
+        final int minReadyPx=dp(100);
+        final int[] deferred={0};
+        final boolean[] active={true};
+        final ViewTreeObserver[] registeredVto={null};
+        final ViewTreeObserver.OnPreDrawListener[] preDrawRef=new ViewTreeObserver.OnPreDrawListener[1];
+        final View.OnLayoutChangeListener[] layoutRef=new View.OnLayoutChangeListener[1];
+        final View.OnAttachStateChangeListener[] attachRef=new View.OnAttachStateChangeListener[1];
+        Runnable cleanupPreDraw=()->{
+            ViewTreeObserver vto=registeredVto[0];
+            if(vto!=null&&vto.isAlive()&&preDrawRef[0]!=null)vto.removeOnPreDrawListener(preDrawRef[0]);
+            if(scrollView.getViewTreeObserver().isAlive()&&preDrawRef[0]!=null){
+                scrollView.getViewTreeObserver().removeOnPreDrawListener(preDrawRef[0]);
+            }
+            registeredVto[0]=null;
+            preDrawRef[0]=null;
+        };
+        Runnable cleanupAll=()->{
+            active[0]=false;
+            cleanupPreDraw.run();
+            if(layoutRef[0]!=null)scrollView.removeOnLayoutChangeListener(layoutRef[0]);
+            if(attachRef[0]!=null)scrollView.removeOnAttachStateChangeListener(attachRef[0]);
+            layoutRef[0]=null;
+            attachRef[0]=null;
+        };
+        Runnable applyClamp=()->{
+            int viewH=scrollView.getHeight();
+            int childH=scrollView.getChildCount()>0?scrollView.getChildAt(0).getHeight():body.getHeight();
+            if(viewH<=minReadyPx||childH<=0)return;
+            int maxScroll=Math.max(0,childH-viewH);
+            int clamped=Math.min(targetScrollY,maxScroll);
+            if(scrollView.getScrollY()!=clamped)scrollView.scrollTo(0,clamped);
+            if(clamped>=targetScrollY)cleanupAll.run();
+        };
+        preDrawRef[0]=()->{
+            if(!active[0]){cleanupAll.run();return true;}
+            int viewH=scrollView.getHeight();
+            int childH=scrollView.getChildCount()>0?scrollView.getChildAt(0).getHeight():body.getHeight();
+            if(viewH<=minReadyPx||childH<=0){
+                if(deferred[0]++<2)return false;
+                cleanupAll.run();
+                return true;
+            }
+            applyClamp.run();
+            cleanupPreDraw.run();
+            return true;
+        };
+        layoutRef[0]=(v,l,t,r,b,ol,ot,or,ob)->{
+            if(!active[0])return;
+            if(b-t!=ob-ot||r-l!=or-ol)applyClamp.run();
+        };
+        scrollView.setOnTouchListener((v,event)->{
+            if(active[0]&&event.getActionMasked()==MotionEvent.ACTION_DOWN)cleanupAll.run();
+            return false;
+        });
+        attachRef[0]=new View.OnAttachStateChangeListener(){
+            @Override public void onViewAttachedToWindow(View v){}
+            @Override public void onViewDetachedFromWindow(View v){cleanupAll.run();}
+        };
+        registeredVto[0]=scrollView.getViewTreeObserver();
+        registeredVto[0].addOnPreDrawListener(preDrawRef[0]);
+        scrollView.addOnLayoutChangeListener(layoutRef[0]);
+        scrollView.addOnAttachStateChangeListener(attachRef[0]);
+    }
     @Override public void onBackPressed(){
         if(!isShowing() || navigation.back(this::replaceWith))return;
         if(inHost())dismiss();else super.onBackPressed();
@@ -533,7 +717,9 @@ final class WorkbenchDialog extends Dialog {
     private void fitWindow(){
         Rect bounds=WindowCompat.currentWindowBounds(activity);
         WindowInsets metricsInsets=WindowCompat.currentWindowInsets(activity,activity.getWindow().getDecorView());
-        Insets safe=WindowCompat.systemBarsAndCutoutInsets(metricsInsets);
+        Insets safe=fullCanvasPage&&!WindowCompat.areSystemBarsHidden(activity.getWindow())
+                ?WindowCompat.systemBarsAndCutoutInsetsIgnoringVisibility(metricsInsets)
+                :WindowCompat.systemBarsAndCutoutInsets(metricsInsets);
         WindowInsets root=panel.getRootWindowInsets();int keyboard=WindowCompat.imeInsets(root).bottom;
         int vGap=dp(verticalMarginDp);
         if(inHost()){

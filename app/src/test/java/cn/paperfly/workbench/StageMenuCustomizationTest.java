@@ -93,6 +93,23 @@ public final class StageMenuCustomizationTest {
         assertTrue(find(legacyStageLeft, MenuSlotAction.RAIL_ACTIVITY).selected);
     }
 
+    @Test public void candidatesAreGroupedContiguouslyByCategoryWithoutDuplicateSections() {
+        for (SlotTarget target : SlotTarget.values()) {
+            List<Candidate> list = StageMenuCustomization.candidatesFor(
+                    target, MenuSlots.DEFAULT, PlatformCapabilities.ANDROID_11);
+            java.util.Set<StageMenuCustomization.Category> finished = new java.util.HashSet<>();
+            StageMenuCustomization.Category current = null;
+            for (Candidate c : list) {
+                if (c.category != current) {
+                    assertFalse("Duplicate interleaved category " + c.category + " in " + target,
+                            finished.contains(c.category));
+                    if (current != null) finished.add(current);
+                    current = c.category;
+                }
+            }
+        }
+    }
+
     private static Candidate find(List<Candidate> list, MenuSlotAction action) {
         for (Candidate c : list) if (c.action == action) return c;
         return null;

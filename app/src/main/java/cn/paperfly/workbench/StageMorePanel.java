@@ -117,6 +117,13 @@ final class StageMorePanel {
 
     static WorkbenchDialog create(Activity activity, View anchor, List<StageMenuPresentation.Row> rows,
                                   StageSettingsSpec.Summary summary, Actions actions, Runnable onBack, Tab initialTab) {
+        return create(activity, anchor, rows, summary, actions, onBack, initialTab, 0, null);
+    }
+
+    static WorkbenchDialog create(Activity activity, View anchor, List<StageMenuPresentation.Row> rows,
+                                  StageSettingsSpec.Summary summary, Actions actions, Runnable onBack,
+                                  Tab initialTab, int initialScrollY,
+                                  java.util.function.BiConsumer<Tab, Integer> onLeaveForSubpage) {
         WorkbenchDialog dialog = new WorkbenchDialog(activity, "全部工作台设置", null, 840)
                 .fullCanvasPage();
         if (onBack != null) dialog.backAction("主菜单", onBack);
@@ -134,6 +141,7 @@ final class StageMorePanel {
 
         LinearLayout page = WorkbenchUi.column(c);
         final Tab[] activeTab = {initialTab == null ? Tab.CONTROLS : initialTab};
+        final int[] pendingInitialScrollY = {Math.max(0, initialScrollY)};
         final Map<StageMenuPresentation.Command, Boolean> toggleOverrides = new EnumMap<>(StageMenuPresentation.Command.class);
         final WorkbenchDialog[] activeSearch = new WorkbenchDialog[1];
         final boolean[] currentWide = {initialWide};
@@ -141,10 +149,17 @@ final class StageMorePanel {
         final List<Runnable> navRefreshers = new ArrayList<>();
         final Runnable[] renderContentRef = new Runnable[1];
         final ScrollView[] contentScrollRef = new ScrollView[1];
+        final Runnable[] detachScrollPreDrawRef = new Runnable[1];
+        Runnable recordLeave = () -> {
+            if (onLeaveForSubpage == null) return;
+            int scrollY = contentScrollRef[0] == null ? 0 : Math.max(0, contentScrollRef[0].getScrollY());
+            onLeaveForSubpage.accept(activeTab[0], scrollY);
+        };
 
         Runnable openSearch = () -> {
             if (activeSearch[0] != null && activeSearch[0].isShowing()) return;
             activeSearch[0] = showSearchDialog(activity, sections, tab -> {
+                pendingInitialScrollY[0] = 0;
                 activeTab[0] = tab;
                 for (Runnable r : navRefreshers) r.run();
                 if (renderContentRef[0] != null) renderContentRef[0].run();
@@ -157,12 +172,14 @@ final class StageMorePanel {
         page.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
             @Override public void onViewAttachedToWindow(View v) {}
             @Override public void onViewDetachedFromWindow(View v) {
+                if (detachScrollPreDrawRef[0] != null) detachScrollPreDrawRef[0].run();
                 if (activeSearch[0] != null && activeSearch[0].isShowing()) activeSearch[0].dismiss();
                 activeSearch[0] = null;
             }
         });
 
         java.util.function.BiConsumer<Boolean, Integer> rebuildPage = (wide, usableW) -> {
+            if (detachScrollPreDrawRef[0] != null) detachScrollPreDrawRef[0].run();
             currentWide[0] = wide;
             int widePaneW = wide ? Math.min(dp(c, 780), Math.max(dp(c, 420), usableW - dp(c, 234))) : -1;
             currentPaneW[0] = widePaneW;
@@ -235,7 +252,7 @@ final class StageMorePanel {
             closeBtn.setImageDrawable(new WorkbenchIcon(WorkbenchIcon.Kind.CLOSE, WorkbenchTokens.SECONDARY));
             closeBtn.setPadding(dp(c, 11), dp(c, 11), dp(c, 11), dp(c, 11));
             closeBtn.setBackground(WorkbenchUi.touchBorder(c, WorkbenchTokens.GROUP, WorkbenchTokens.HAIRLINE, 999));
-            closeBtn.setOnClickListener(v -> dialog.dismiss());
+            closeBtn.setOnClickListener(v -> dialog.closeDirectly());
             topBar.addView(closeBtn, new LinearLayout.LayoutParams(dp(c, 36), dp(c, 36)));
             page.addView(topBar, new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
 
@@ -351,6 +368,7 @@ final class StageMorePanel {
                 });
                 item.setOnClickListener(v -> {
                     if (activeTab[0] == tab) return;
+                    pendingInitialScrollY[0] = 0;
                     activeTab[0] = tab;
                     for (Runnable r : navRefreshers) r.run();
                     renderContentRef[0].run();
@@ -361,15 +379,68 @@ final class StageMorePanel {
             renderContentRef[0] = () -> {
                 contentPane.removeAllViews();
                 switch (activeTab[0]) {
-                    case CONTROLS -> renderControlsTab(dialog, contentPane, sections, actions, toggleOverrides);
+                    case CONTROLS -> renderControlsTab(dialog, contentPane, sections, actions, toggleOverrides, recordLeave);
                     case TRANSFER -> renderTransferTab(dialog, contentPane, actions);
-                    case DISPLAY -> renderDisplayTab(dialog, contentPane, sections, actions, toggleOverrides);
-                    case INTERACTION -> renderInteractionTab(dialog, contentPane, sections, actions, toggleOverrides);
+                    case DISPLAY -> renderDisplayTab(dialog, contentPane, sections, actions, toggleOverrides, recordLeave);
+                    case INTERACTION -> renderInteractionTab(dialog, contentPane, sections, actions, toggleOverrides, recordLeave);
                 }
             };
 
             for (Runnable r : navRefreshers) r.run();
             renderContentRef[0].run();
+            if (pendingInitialScrollY[0] > 0) {
+                final int[] deferred = {0};
+                final android.view.ViewTreeObserver[] registeredVto = {null};
+                final android.view.ViewTreeObserver.OnPreDrawListener[] preDrawRef = new android.view.ViewTreeObserver.OnPreDrawListener[1];
+                final View.OnAttachStateChangeListener[] attachRef = new View.OnAttachStateChangeListener[1];
+                Runnable cleanup = () -> {
+                    android.view.ViewTreeObserver vto = registeredVto[0];
+                    if (vto != null && vto.isAlive() && preDrawRef[0] != null) {
+                        vto.removeOnPreDrawListener(preDrawRef[0]);
+                    }
+                    if (contentScroll.getViewTreeObserver().isAlive() && preDrawRef[0] != null) {
+                        contentScroll.getViewTreeObserver().removeOnPreDrawListener(preDrawRef[0]);
+                    }
+                    if (attachRef[0] != null) contentScroll.removeOnAttachStateChangeListener(attachRef[0]);
+                    registeredVto[0] = null;
+                    preDrawRef[0] = null;
+                    attachRef[0] = null;
+                    if (detachScrollPreDrawRef[0] != null) detachScrollPreDrawRef[0] = null;
+                };
+                detachScrollPreDrawRef[0] = cleanup;
+                preDrawRef[0] = () -> {
+                    if (pendingInitialScrollY[0] <= 0 || contentScroll != contentScrollRef[0]) {
+                        cleanup.run();
+                        return true;
+                    }
+                    int viewH = contentScroll.getHeight();
+                    int childH = contentScroll.getChildCount() > 0
+                            ? contentScroll.getChildAt(0).getHeight()
+                            : contentPane.getHeight();
+                    // Wait past HostModalSurface's initial 1x1 placeholder pass before committing scroll restoration.
+                    if (viewH <= dp(c, 100) || childH <= 0) {
+                        if (deferred[0]++ < 2) return false;
+                        pendingInitialScrollY[0] = 0;
+                        cleanup.run();
+                        return true;
+                    }
+                    int maxScroll = Math.max(0, childH - viewH);
+                    int target = Math.min(pendingInitialScrollY[0], maxScroll);
+                    if (contentScroll.getScrollY() != target) {
+                        contentScroll.scrollTo(0, target);
+                    }
+                    pendingInitialScrollY[0] = 0;
+                    cleanup.run();
+                    return true;
+                };
+                attachRef[0] = new View.OnAttachStateChangeListener() {
+                    @Override public void onViewAttachedToWindow(View v) {}
+                    @Override public void onViewDetachedFromWindow(View v) { cleanup.run(); }
+                };
+                registeredVto[0] = contentScroll.getViewTreeObserver();
+                registeredVto[0].addOnPreDrawListener(preDrawRef[0]);
+                contentScroll.addOnAttachStateChangeListener(attachRef[0]);
+            }
         };
 
         rebuildPage.accept(initialWide, initialUsableW);
@@ -541,7 +612,8 @@ final class StageMorePanel {
     /** Tab 0: Inline Floating Control Capsule Studio + Dock / Hero Shortcuts / Wallpaper / Rail Extras. */
     private static void renderControlsTab(WorkbenchDialog dialog, LinearLayout pane,
                                           List<StageSettingsSpec.Section> sections, Actions actions,
-                                          Map<StageMenuPresentation.Command, Boolean> toggleOverrides) {
+                                          Map<StageMenuPresentation.Command, Boolean> toggleOverrides,
+                                          Runnable onLeaveForSubpage) {
         Context c = pane.getContext();
         TextView hubSummary = sectionHeading(pane, "悬浮控制胶囊",
                 StageSettingsSpec.floatingHubSummary(actions.floatingHubConfig()), true);
@@ -571,7 +643,7 @@ final class StageMorePanel {
         if (!rest.isEmpty()) {
             sectionHeading(pane, "Dock、快捷卡与外观", null, false);
             LinearLayout group = card(pane);
-            populateItems(dialog, group, rest, actions, toggleOverrides);
+            populateItems(dialog, group, rest, actions, toggleOverrides, onLeaveForSubpage);
         }
     }
 
@@ -781,7 +853,8 @@ final class StageMorePanel {
     /** Tab 2: Display, Orientation, External Display & Power. */
     private static void renderDisplayTab(WorkbenchDialog dialog, LinearLayout pane,
                                          List<StageSettingsSpec.Section> sections, Actions actions,
-                                         Map<StageMenuPresentation.Command, Boolean> toggleOverrides) {
+                                         Map<StageMenuPresentation.Command, Boolean> toggleOverrides,
+                                         Runnable onLeaveForSubpage) {
         sectionHeading(pane, "显示、外屏与功耗", null, true);
         LinearLayout group = card(pane);
         AppOrientationPolicy.Direction direction = actions.direction();
@@ -793,13 +866,14 @@ final class StageMorePanel {
             choices(dialog, group, "工作台方向", new String[]{"自动", "竖屏", "横屏"}, direction.ordinal(),
                     i -> actions.direction(AppOrientationPolicy.Direction.values()[i]), !items.isEmpty());
         }
-        populateItems(dialog, group, items, actions, toggleOverrides);
+        populateItems(dialog, group, items, actions, toggleOverrides, onLeaveForSubpage);
     }
 
     /** Tab 3: Gestures, IME, Notifications, Window Split/Layout & System. */
     private static void renderInteractionTab(WorkbenchDialog dialog, LinearLayout pane,
                                              List<StageSettingsSpec.Section> sections, Actions actions,
-                                             Map<StageMenuPresentation.Command, Boolean> toggleOverrides) {
+                                             Map<StageMenuPresentation.Command, Boolean> toggleOverrides,
+                                             Runnable onLeaveForSubpage) {
         List<StageSettingsSpec.Item> interaction = new ArrayList<>();
         List<StageSettingsSpec.Item> windowOps = new ArrayList<>();
         List<StageSettingsSpec.Item> system = new ArrayList<>();
@@ -817,21 +891,22 @@ final class StageMorePanel {
         }
         if (!interaction.isEmpty()) {
             sectionHeading(pane, "手势、输入与通知", null, true);
-            populateItems(dialog, card(pane), interaction, actions, toggleOverrides);
+            populateItems(dialog, card(pane), interaction, actions, toggleOverrides, onLeaveForSubpage);
         }
         if (!windowOps.isEmpty()) {
             sectionHeading(pane, "当前窗口布局", null, false);
-            populateItems(dialog, card(pane), windowOps, actions, toggleOverrides);
+            populateItems(dialog, card(pane), windowOps, actions, toggleOverrides, onLeaveForSubpage);
         }
         if (!system.isEmpty()) {
             sectionHeading(pane, "系统与反馈", null, false);
-            populateItems(dialog, card(pane), system, actions, toggleOverrides);
+            populateItems(dialog, card(pane), system, actions, toggleOverrides, onLeaveForSubpage);
         }
     }
 
     private static void populateItems(WorkbenchDialog dialog, LinearLayout group,
                                       List<StageSettingsSpec.Item> items, Actions actions,
-                                      Map<StageMenuPresentation.Command, Boolean> toggleOverrides) {
+                                      Map<StageMenuPresentation.Command, Boolean> toggleOverrides,
+                                      Runnable onLeaveForSubpage) {
         for (int i = 0; i < items.size(); i++) {
             StageSettingsSpec.Item item = items.get(i);
             boolean dividerBelow = i + 1 < items.size();
@@ -860,9 +935,13 @@ final class StageMorePanel {
                             baseToggle.accept(checked);
                         });
             } else {
+                Runnable targetAction = item.enabled ? actionFor(command, actions) : null;
+                Runnable wrappedAction = targetAction == null ? null : () -> {
+                    if (onLeaveForSubpage != null) onLeaveForSubpage.run();
+                    targetAction.run();
+                };
                 var title = dialog.settingsRow(group, iconFor(command), item.title, null,
-                        item.statusPill, item.statusActive, item.enabled, dividerBelow, true,
-                        item.enabled ? actionFor(command, actions) : null);
+                        item.statusPill, item.statusActive, item.enabled, dividerBelow, true, wrappedAction);
                 if (!item.enabled) title.setAlpha(.45f);
             }
         }

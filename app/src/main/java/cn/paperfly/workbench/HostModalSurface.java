@@ -24,7 +24,7 @@ final class HostModalSurface {
     private final List<View> hidden=new ArrayList<>();
     private final List<Integer> accessibility=new ArrayList<>();
     private final Rect placedSafe=new Rect();
-    private boolean showing,exiting,positioned,previewPeek,fullCanvas;
+    private boolean showing,exiting,positioned,previewPeek,fullCanvas,opaqueTransition;
     private int scrimColor=WorkbenchTokens.SCRIM;
 
     HostModalSurface(Activity activity,View panel,Runnable dismiss,Runnable fit){
@@ -33,12 +33,22 @@ final class HostModalSurface {
     HostModalSurface(FrameLayout targetHost,View previousFocus,View panel,Runnable dismiss,Runnable fit){
         this(targetHost,true,previousFocus,panel,dismiss,fit);
     }
+    static float modalTranslationZ(android.content.Context hostContext){
+        return WorkbenchUi.dp(hostContext,100);
+    }
+    static float backdropTranslationZ(android.content.Context hostContext){
+        return WorkbenchUi.dp(hostContext,99);
+    }
+    static float popupTranslationZ(android.content.Context hostContext){
+        return WorkbenchUi.dp(hostContext,110);
+    }
+
     private HostModalSurface(FrameLayout targetHost,boolean customHost,View previousFocus,View panel,Runnable dismiss,Runnable fit){
         host=targetHost;this.customHost=customHost;this.panel=panel;this.previousFocus=previousFocus;
         overlay=new FrameLayout(host.getContext());overlay.setTag(this);overlay.setBackgroundColor(scrimColor);
         overlay.setClickable(true);overlay.setOnClickListener(v->dismiss.run());
         if(customHost)overlay.setOnGenericMotionListener((v,event)->true);
-        overlay.setTranslationZ(WorkbenchUi.dp(panel.getContext(),100));
+        overlay.setTranslationZ(modalTranslationZ(host.getContext()));
         overlay.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->{if(showing&&(r-l!=or-ol||b-t!=ob-ot))fit.run();});
         overlay.setOnApplyWindowInsetsListener((v,insets)->{if(showing)overlay.post(fit);return insets;});
         panel.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->{if(showing&&(r-l!=or-ol||b-t!=ob-ot))overlay.post(fit);});
@@ -65,22 +75,26 @@ final class HostModalSurface {
         panel.setClickable(true);panel.setFocusableInTouchMode(true);
         panel.setElevation(fullCanvas?0f:WorkbenchUi.dp(panel.getContext(),24));
         // Fade the group once, without multiplying the panel and scrim alpha curves.
+        boolean instant=replacing||(fullCanvas&&opaqueTransition);
         if(fullCanvas){
-            panel.setScaleX(1f);panel.setScaleY(1f);panel.setTranslationY(WorkbenchUi.dp(panel.getContext(),16));
+            panel.setScaleX(1f);panel.setScaleY(1f);panel.setTranslationY(instant?0:WorkbenchUi.dp(panel.getContext(),16));
         }else{
             panel.setScaleX(.975f);panel.setScaleY(.975f);panel.setTranslationY(WorkbenchUi.dp(panel.getContext(),5));
         }
         // place() computes a physical left margin even in right-to-left locales.
         overlay.addView(panel,new FrameLayout.LayoutParams(1,1,Gravity.TOP|Gravity.LEFT));
-        overlay.setAlpha(replacing?1:0);host.addView(overlay,new FrameLayout.LayoutParams(-1,-1));panel.requestFocus();
-        if(!replacing)overlay.animate().alpha(1).setDuration(150).setInterpolator(new DecelerateInterpolator()).start();
-        panel.animate().scaleX(1).scaleY(1).translationY(0).setDuration(165).setInterpolator(new DecelerateInterpolator(1.6f)).start();
+        overlay.setAlpha(instant?1:0);host.addView(overlay,new FrameLayout.LayoutParams(-1,-1));panel.requestFocus();
+        if(!instant)overlay.animate().alpha(1).setDuration(150).setInterpolator(new DecelerateInterpolator()).start();
+        if(!instant||!fullCanvas)panel.animate().scaleX(1).scaleY(1).translationY(0).setDuration(165).setInterpolator(new DecelerateInterpolator(1.6f)).start();
     }
     boolean isShowing(){return showing;}
     void setFullCanvas(boolean value){
         fullCanvas=value;
         scrimColor=value?WorkbenchTokens.PAGE_SCRIM:WorkbenchTokens.SCRIM;
         if(!previewPeek)overlay.setBackgroundColor(scrimColor);
+    }
+    void setOpaqueTransition(boolean value){
+        opaqueTransition=value;
     }
     void setPreviewPeek(boolean active){
         if(previewPeek==active)return;
