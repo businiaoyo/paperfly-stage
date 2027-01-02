@@ -62,7 +62,8 @@ final class AppMetadataReader {
         boolean hasLargeScreenDeclaration = readLargeScreenDeclaration(packageName);
         ApplicationInfo appInfo = info.applicationInfo;
         boolean isGame = appInfo.category == ApplicationInfo.CATEGORY_GAME
-                || (appInfo.flags & FLAG_IS_GAME_MASK) != 0;
+                || (appInfo.flags & FLAG_IS_GAME_MASK) != 0
+                || FixedGameCanvas.landscapeEntry(packageName);
         int targetSdk = appInfo.targetSdkVersion;
         float maxAspectRatio = readMaxAspectRatio(info);
         return new AppCapabilitySignals(

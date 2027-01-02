@@ -2099,6 +2099,8 @@ public final class StageActivity extends Activity {
         final SecureWindowPolicy.Tracker secureWindow=new SecureWindowPolicy.Tracker();
         boolean pictureRestoreAvailable,pictureRestorePending;
         AppCapabilitySignals capabilitySignals;
+        FixedGameCanvas gameCanvas=FixedGameCanvas.NONE;
+        boolean landscapeGameActivity;
         AppDisplayProfile displayProfile=AppDisplayProfile.DEFAULT;
         ViewportPlanner.Shape plannedShape=ViewportPlanner.Shape.FULL_PANE;
         AppCapabilityProfiler.Tier appTier=AppCapabilityProfiler.Tier.UNIVERSAL_ADAPTIVE;
@@ -2388,6 +2390,11 @@ public final class StageActivity extends Activity {
             if(display!=next&&externalPresenter!=null)externalPresenter.interruptTouchScroll(this);
             int previous=display;
             display=next;
+            // A retry starts from the launcher again. A live Surface rebind keeps the same game.
+            if(next<0){
+                gameCanvas=FixedGameCanvas.NONE;
+                landscapeGameActivity=false;
+            }
             if(previous>0&&previous!=next)WorkbenchNotificationListener.prune(StageActivity.this);
         }
         AppWindow(int id,AppTarget target,String name,ActivityInfo resolvedInfo){
@@ -6839,7 +6846,7 @@ public final class StageActivity extends Activity {
                 // buffer. In particular, never paint its lower-edge pixel over the new area.
                 StageLayout.Bounds content=held.stageFrame;
                 x=content.left;y=content.top;width=content.width();height=content.height();
-            }else if((card.id.equals(fullscreenContentCard)
+            }else if((!side&&w.gameCanvas!=FixedGameCanvas.NONE)||(card.id.equals(fullscreenContentCard)
                     ||held!=null&&held.stageSplit&&held.splitExit&&!side
                     &&w.fullscreenPreview==null&&w.railPreview==null)&&!previewing(w)){
                 // The pane follows the layout spring. Its live image still has the aspect ratio
@@ -6878,7 +6885,7 @@ public final class StageActivity extends Activity {
                     card.apps.size()==1||w.cropApplied,
                     w.directRotation.springing()&&(animating||frameMoving),
                     isAwaitingRotationFrame(w));
-            boolean allowCoverCrop=!holdingStageFrame&&!holdingSplitPreview&&!previewing(w)&&!iconCard&&!railHiddenSide
+            boolean allowCoverCrop=(side||w.gameCanvas==FixedGameCanvas.NONE)&&!holdingStageFrame&&!holdingSplitPreview&&!previewing(w)&&!iconCard&&!railHiddenSide
                     &&((side&&(fitRailFrame||stageFullCoverSide||horizontalRailMode)&&(w.canvasStale||coverCropEligible))
                        ||liveSplitCover
                        ||allowPrimaryCover);
@@ -12563,6 +12570,16 @@ public final class StageActivity extends Activity {
         boolean disallowPortraitWindow=(floatingControlsMode()&&!parallelMode())||(card!=null&&card.effectiveFreeform())
                 ||(!parallelMode()&&w.displayProfile.mode==AppDisplayProfile.Mode.LANDSCAPE&&(fullscreenTarget||enlargedTarget));
         boolean external=externalStageActive();
+        FixedGameCanvas game=FixedGameCanvas.select(w.capabilitySignals,w.landscapeGameActivity,
+                workspaceMode(),external,w.displayProfile.mode);
+        if(game!=FixedGameCanvas.NONE||w.gameCanvas!=FixedGameCanvas.NONE){
+            CanvasSize pending=w.requestedCanvas;
+            if(game.keep(w.gameCanvas,w.display>0||w.requested,
+                    displayDensityChanged||w.explicitDensityChange||applyingImeCompatResize,
+                    pending==null?w.canvasWidth:pending.width,pending==null?w.canvasHeight:pending.height))return false;
+            // The opening RPC already owns its buffer. Keep any new user choice for its reply.
+            if(w.display<0&&w.requested){w.reflowAfterOpen=true;return false;}
+        }
         AppDpiOverride localDpi=external?AppDpiOverride.DEFAULT:localAppDpiOverride(w.preferenceKey);
         boolean hasExternalDpiOverride=external&&externalPresenter!=null
                 &&externalPresenter.hasAppDpiOverride(w.packageName,w.userId);
@@ -12575,7 +12592,8 @@ public final class StageActivity extends Activity {
                 nativeBounds.width(),nativeBounds.height(),displayDensity,
                 nativePixels,disallowPortraitWindow,
                 android.os.Build.MANUFACTURER,android.os.Build.DEVICE,android.os.Build.VERSION.SDK_INT,
-                w.capabilitySignals,w.displayProfile,w.portraitLayout,nativeEdge,explicitAspect);
+                w.capabilitySignals,w.displayProfile,game==FixedGameCanvas.NONE?w.portraitLayout:null,nativeEdge,explicitAspect);
+        plan=game.orient(plan);
         CanvasSize baseline=plan.canvas();
         boolean budgetExternal=external&&nativePixels&&fixedEdge==0
                 &&plan.tier()!=AppCapabilityProfiler.Tier.SPECIAL_NATIVE;
@@ -12586,7 +12604,7 @@ public final class StageActivity extends Activity {
         ImeCanvasCompat.Resolution imeCompat=currentImeCompat();
         CanvasSize size=ImeCanvasCompat.alignWidthIfNeeded(baseline,nativeBounds.width(),nativeBounds.height(),
                 displayDensity,nativePixels,localIme,card!=null&&card.effectiveFreeform(),standaloneCard,imeCompat);
-        if(budgetExternal&&size!=baseline&&(Math.max(size.width,size.height)>nativeEdge
+        if((budgetExternal||game!=FixedGameCanvas.NONE)&&size!=baseline&&(Math.max(size.width,size.height)>nativeEdge
                 ||!canvasBudget.canFitNative(w.id,(long)size.width*size.height)))size=baseline;
         boolean imeAligned=size!=baseline;
         boolean imeHeightClamped=imeCompat.clampHeightToDisplay&&ImeCanvasCompat.isHeightClamped(baseline,size);
@@ -12641,6 +12659,7 @@ public final class StageActivity extends Activity {
                 &&!WindowCanvasPolicy.requiresNativeCanvas(android.os.Build.MANUFACTURER,w.component)){
             canvasBudget.updatePixels(w.id,(long)size.width*size.height);
         }
+        w.gameCanvas=game;
         w.plannedShape=plan.shape();
         w.appTier=plan.tier();
         w.plannedIgnoreRestrictions=plan.ignoreSizeRestrictions();
@@ -13020,6 +13039,8 @@ public final class StageActivity extends Activity {
         StageLayout.Bounds pane=oneStep&&card!=null&&card.apps.size()>1&&!card.effectiveFreeform()
                 ?oneStepMember(w,previewing(w)?splitPreview:presentedSplit(card),slotTarget)
                 :memberBounds(w,slotTarget);
+        if(w.gameCanvas!=FixedGameCanvas.NONE&&slots.primaryCard(w.id))
+            return StageLayout.fitCanvas(pane,w.canvasWidth,w.canvasHeight);
         if(previewingMember(w))return w.portraitCanvas
                 ?StageLayout.fitPortraitCanvas(pane,w.canvasWidth,w.canvasHeight,
                         nativePixelCanvas(w)&&!w.canvasDpiPixelScaled):pane;
@@ -13309,6 +13330,18 @@ public final class StageActivity extends Activity {
                         recordRuntimeImeWidthOverflow(w,polledImePackage);
                     }
                     if(w==inputTarget())updateImeCompatBanner(w,polledImePackage);
+                }
+                // Only a fresh, owned top Activity can correct a game's splash orientation.
+                if(w.portraitSourceValid&&!w.portraitImeVisible
+                        &&w.capabilitySignals!=null&&w.capabilitySignals.isGame()){
+                    boolean landscape=FixedGameCanvas.landscapeActivity(
+                            report.getInt("manifestOrientation",AppOrientationPolicy.SCREEN_ORIENTATION_UNSPECIFIED),
+                            report.getInt("requestedOrientation",AppOrientationPolicy.SCREEN_ORIENTATION_UNSPECIFIED));
+                    if(landscape!=w.landscapeGameActivity){
+                        w.landscapeGameActivity=landscape;
+                        if(w.gameCanvas!=FixedGameCanvas.select(w.capabilitySignals,landscape,
+                                workspaceMode(),externalStageActive(),w.displayProfile.mode))w.portraitChoiceChanged=true;
+                    }
                 }
                 if(!floatingControlsMode()&&w.portraitSourceValid&&!w.portraitImeVisible){
                     boolean fixedPortrait=AppOrientationPolicy.isEffectiveFixedPortrait(

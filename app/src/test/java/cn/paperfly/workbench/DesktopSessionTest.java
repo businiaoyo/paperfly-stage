@@ -449,6 +449,46 @@ public final class DesktopSessionTest {
         assertTrue(fourth.left + fourth.width <= 320);
     }
 
+    @Test public void rotationBringsTheCloseButtonAndContentBackInsideTheWorkArea() {
+        desk.viewport(1080, 2400, 2.625f);
+        // Slight overflow still leaves the close button visible in portrait. A proportional
+        // projection onto the long edge used to push its center entirely off the screen.
+        desk.begin(b, false, b.left + 240, b.top - 48);
+        desk.commit(1080 - b.width + 255, b.top - 48);
+        assertTrue(b.left + b.width > 1080);
+        assertTrue(b.left + b.width - 20 * 2.625f < 1080);
+        desk.viewport(2400, 1080, 2.625f);
+        assertTrue(b.left + b.width <= 2400);
+        assertTrue(b.top + b.height <= 1080 - 60 * 2.625f);
+        StageLayout.Bounds shown = b.fittedContent(1080, 2388);
+        assertEquals(1080f / 2388f, shown.width() / shown.height(), .001f);
+        assertTrue(shown.left >= 0 && shown.right <= 2400);
+        assertTrue(b.inMargin(b.left + 2, b.top + b.height / 2));
+        assertFalse(b.inMargin(shown.left + 2, shown.top + 2));
+        desk.viewport(2388, 1080, 2.625f);
+        assertTrue(b.left + b.width <= 2388);
+    }
+
+    @Test public void rotationAlsoReanchorsFreeBoundsBehindMaximizedAndSnappedWindows() {
+        desk.viewport(1440, 2400, 2);
+        for (Window window : new Window[]{a, b}) {
+            desk.begin(window, false, window.left + 240, window.top - 36);
+            desk.commit(1440 - window.width + 255, window.top - 36);
+            assertTrue(window.left + window.width > 1440);
+        }
+        desk.toggleMax(a);
+        assertTrue(desk.snap(b, DesktopSession.Snap.RIGHT));
+        desk.viewport(2400, 1440, 2);
+        assertTrue(a.maximized());
+        desk.toggleMax(a);
+        assertTrue(desk.snap(b, DesktopSession.Snap.RIGHT));
+        for (Window window : new Window[]{a, b}) {
+            assertFalse(window.maximized());
+            assertTrue(window.left + window.width <= 2400);
+            assertTrue(window.top + window.height <= 1440 - WindowPreferences.DEFAULT.taskbarHeight.dp * 2);
+        }
+    }
+
     @Test public void overflowSurvivesReleaseCancelAndRestoreWithoutResizing() {
         float width = a.width, height = a.height;
         desk.begin(a, false, a.left + 320, a.top - 16);
