@@ -105,6 +105,28 @@ public final class StageSettingsSpecTest {
         assertEquals("常开", rail.statusPill);
     }
 
+    @Test
+    public void settingsSearchIndexFindsResizeHandleByAllExpectedKeywords() {
+        StageMenuPresentation presentation = new StageMenuPresentation(
+                true, false, false, false, PlatformCapabilities.ANDROID_11, true, WorkspaceMode.STAGE, false,
+                ScreenOnMode.PRIMARY, false, true, WorkspaceStyle.DEFAULT, false);
+        List<StageSettingsSpec.Section> sections = StageSettingsSpec.buildMoreSections(presentation.moreRows(), null);
+        List<StageMorePanel.SearchEntry> index = StageMorePanel.SearchEntry.buildIndex(sections);
+
+        StageMorePanel.SearchEntry resizeEntry = null;
+        for (StageMorePanel.SearchEntry entry : index) {
+            if ("主窗缩放拉杆".equals(entry.title)) {
+                resizeEntry = entry;
+                break;
+            }
+        }
+        assertNotNull(resizeEntry);
+        assertEquals(StageMorePanel.Tab.CONTROLS, resizeEntry.tab);
+        for (String query : List.of("主窗缩放拉杆", "缩放拉杆", "圆弧", "误触", "拉杆")) {
+            assertTrue("Expected search hit for: " + query, resizeEntry.matches(query));
+        }
+    }
+
     private static StageSettingsSpec.Item find(List<StageSettingsSpec.Section> sections,
                                                StageMenuPresentation.Command command) {
         for (StageSettingsSpec.Section section : sections) {

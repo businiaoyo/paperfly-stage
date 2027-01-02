@@ -230,8 +230,8 @@ public final class DesktopAutoHideTaskbarTest {
 
         String encoded = codec.encode(withAutoHide);
         JSONObject json = new JSONObject(encoded);
-        assertEquals(54, WorkspaceCodec.SCHEMA_VERSION);
-        assertEquals(54, json.getInt("schemaVersion"));
+        assertTrue(WorkspaceCodec.SCHEMA_VERSION >= 54);
+        assertEquals(WorkspaceCodec.SCHEMA_VERSION, json.getInt("schemaVersion"));
 
         WorkspaceLibrary decoded = codec.decode(encoded);
         assertTrue(decoded.menuPreferences.windows.enabled(Option.AUTO_HIDE_TASKBAR));

@@ -1,5 +1,7 @@
 package cn.paperfly.workbench;
 
+import android.view.PointerIcon;
+import cn.paperfly.workbench.external.ExternalPointerTarget.Shape;
 import cn.paperfly.workbench.model.WorkspaceStyle;
 import org.junit.Test;
 
@@ -11,6 +13,14 @@ public class StageCornerGestureTest {
         layout.dockInset=layout.dockInsetDp()*2;
         StageLayout.Bounds card=layout.target(0,0);
         return new StageCornerGesture(style,rail,handoff,card.width()/2,card.height()/2,layout,2);
+    }
+
+    private static StageCornerGesture cornerGesture(WorkspaceStyle style,boolean rightCorner,boolean handoff,int w,int h) {
+        StageLayout layout=new StageLayout(w*2,h*2,2,false,3,style);
+        layout.dockInset=layout.dockInsetDp()*2;
+        StageLayout.Bounds card=layout.target(0,0);
+        boolean rail=StageCornerGesture.adjustsRail(rightCorner,layout.horizontalRail(),style.railRight);
+        return new StageCornerGesture(style,rightCorner,rail,handoff,card.width()/2,card.height()/2,layout,2);
     }
 
     @Test public void railPreviewCanReturnToTheScrolledEndAfterAllCardsFit(){
@@ -139,10 +149,10 @@ public class StageCornerGestureTest {
 
     @Test public void touchFollowsTheBendAndAvoidsDockAndToolbar(){
         for(boolean right:new boolean[]{false,true}){
-            StageCornerGesture.Corner c=new StageCornerGesture.Corner(right);
+            StageLayout.CornerHandle c=new StageLayout.CornerHandle(right);
             float x=right?700:100;
             int sign=right?-1:1;
-            c.place(x,1200,600,6,140,0,720,1216,2);
+            c.place(x,1200,600,6,140,true,0,720,1216,2,true);
             assertEquals(88,c.right()-c.left(),.01);
             assertEquals(1216,c.bottom(),.01);
             assertTrue(c.hit(x+sign*12,1150));
@@ -151,10 +161,82 @@ public class StageCornerGestureTest {
             assertTrue(c.hit(x+sign*52,1188));
             assertFalse(c.hit(x+sign*54,1152));
             assertFalse(c.hit(x,1217));
-            c.place(x,1200,230,88,140,0,0,0,2);
+            c.place(x,1200,230,88,140,false,0,0,0,2,true);
             assertTrue(c.hit(x-sign*26,1198));
             assertFalse(c.hit(x+sign*52,1190));
             assertEquals(18,c.reach,.01);
         }
+    }
+
+    @Test public void adjustsRailMatchesCornerAndRailEdgeAcrossAllLayouts(){
+        // Left vertical rail: left corner adjusts rail width, right corner adjusts primary scale.
+        assertTrue(StageCornerGesture.adjustsRail(false,false,false));
+        assertFalse(StageCornerGesture.adjustsRail(true,false,false));
+        // Right vertical rail: right corner adjusts rail width, left corner adjusts primary scale.
+        assertFalse(StageCornerGesture.adjustsRail(false,false,true));
+        assertTrue(StageCornerGesture.adjustsRail(true,false,true));
+        // Horizontal (top/bottom) rail: both corners adjust horizontal rail height.
+        assertTrue(StageCornerGesture.adjustsRail(false,true,false));
+        assertTrue(StageCornerGesture.adjustsRail(true,true,false));
+        assertTrue(StageCornerGesture.adjustsRail(false,true,true));
+        assertTrue(StageCornerGesture.adjustsRail(true,true,true));
+    }
+
+    @Test public void leftAndRightCornersUseSymmetricNaturalDirectionsForScaleAndRail(){
+        // Left rail + right corner: outward (bottom-right: +dx,+dy) enlarges, inward (top-left: -dx,-dy) shrinks.
+        WorkspaceStyle leftRail80=WorkspaceStyle.DEFAULT.withCustomRailDimension(false,false,275).withPrimaryScale(.8f);
+        StageCornerGesture rightScale=cornerGesture(leftRail80,true,true,1280,852);
+        assertFalse(rightScale.rail);
+        rightScale.move(80,60);
+        assertTrue(rightScale.size>80);
+        rightScale.move(-80,-60);
+        assertTrue(rightScale.size<80);
+
+        // Right rail + left corner: outward (bottom-left: -dx,+dy) enlarges, inward (top-right: +dx,-dy) shrinks.
+        WorkspaceStyle rightRail80=WorkspaceStyle.DEFAULT.withRailPosition(false,false,true)
+                .withCustomRailDimension(false,false,275).withPrimaryScale(.8f);
+        StageCornerGesture leftScale=cornerGesture(rightRail80,false,true,1280,852);
+        assertFalse(leftScale.rail);
+        leftScale.move(-80,60);
+        assertTrue(leftScale.size>80);
+        leftScale.move(80,-60);
+        assertTrue(leftScale.size<80);
+        assertEquals(rightScale.size,leftScale.size);
+
+        // Both scale corners arm physical handoff cleanly when pulled down past 100%.
+        StageCornerGesture rightScale100=cornerGesture(WorkspaceStyle.DEFAULT,true,true,1280,852);
+        StageCornerGesture leftScale100=cornerGesture(WorkspaceStyle.DEFAULT.withRailPosition(false,false,true),false,true,1280,852);
+        rightScale100.move(2,36);
+        leftScale100.move(-2,36);
+        assertTrue(rightScale100.armed);
+        assertTrue(leftScale100.armed);
+
+        // Horizontal (top & bottom) strips work identically from BOTH left and right corners.
+        for(WorkspaceStyle.RailEdge edge:new WorkspaceStyle.RailEdge[]{WorkspaceStyle.RailEdge.TOP,WorkspaceStyle.RailEdge.BOTTOM}){
+            WorkspaceStyle style=WorkspaceStyle.DEFAULT.withRailPosition(false,edge,false,edge)
+                    .withCustomRailDimension(true,true,92);
+            for(boolean rightCorner:new boolean[]{false,true}){
+                StageCornerGesture drag=cornerGesture(style,rightCorner,true,360,752);
+                assertTrue(drag.rail);
+                drag.move(0,-44);
+                assertEquals(136,drag.result().customPortraitHorizontalRailDp);
+                drag.move(0,48);
+                assertEquals(44,drag.size);
+                assertFalse(drag.armed);
+                drag.move(0,81);
+                assertTrue(drag.armed);
+            }
+        }
+    }
+
+    @Test public void cornerPointerIconsUseSymmetricDiagonalsAndIgnoreDisabledSides(){
+        assertEquals(Shape.DIAGONAL_UP,StageCornerGrips.pointerShapeFor(StageLayout.CornerSide.LEFT));
+        assertEquals(Shape.DIAGONAL_DOWN,StageCornerGrips.pointerShapeFor(StageLayout.CornerSide.RIGHT));
+        assertNull(StageCornerGrips.pointerShapeFor(StageLayout.CornerSide.NONE));
+        assertNull(StageCornerGrips.pointerShapeFor(null));
+        assertEquals(PointerIcon.TYPE_TOP_RIGHT_DIAGONAL_DOUBLE_ARROW,
+                HostPointerIcons.systemType(StageCornerGrips.pointerShapeFor(StageLayout.CornerSide.LEFT)));
+        assertEquals(PointerIcon.TYPE_TOP_LEFT_DIAGONAL_DOUBLE_ARROW,
+                HostPointerIcons.systemType(StageCornerGrips.pointerShapeFor(StageLayout.CornerSide.RIGHT)));
     }
 }

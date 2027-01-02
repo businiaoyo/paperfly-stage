@@ -22,6 +22,7 @@ import cn.paperfly.workbench.model.SceneLibrary;
 import cn.paperfly.workbench.model.ScenePreset;
 import cn.paperfly.workbench.model.DockEntry;
 import cn.paperfly.workbench.model.FloatingHubConfig;
+import cn.paperfly.workbench.model.ResizeHandlePlacement;
 import cn.paperfly.workbench.model.WorkspaceMode;
 import cn.paperfly.workbench.model.WorkspaceOptions;
 import cn.paperfly.workbench.model.WindowPlacement;
@@ -7275,18 +7276,19 @@ public final class StageActivity extends Activity {
 
         @Override public StageCornerGesture begin(boolean right,float width,float height){
             AppWindow w=primary();
-            if(!cornerInteractive(w)||stylePreviewing)return null;
+            ResizeHandlePlacement placement=resizeHandlePlacement();
+            if(!(right?placement.showsRight():placement.showsLeft())||!cornerInteractive(w)||stylePreviewing)return null;
             WorkspaceCard card=slots.card(w.id);
             cardId=card.id;
             windowId=w.id;
             single=card.apps.size()==1;
             StageLayout l=layout();
-            boolean rail=right==(!l.horizontalRail()&&style.railRight);
+            boolean rail=StageCornerGesture.adjustsRail(right,l.horizontalRail(),style.railRight);
             float density=stageDensity();
             boolean canPull=single&&StageCornerGesture.enoughTravel(l.viewportHeight(),
                     (primaryGripBounds[1]+primaryGripBounds[3])*.5f,height*density,style.primaryScale,density);
             initialRailOffset=railOffset;
-            return new StageCornerGesture(style,rail,canPull,width,height,l,density);
+            return new StageCornerGesture(style,right,rail,canPull,width,height,l,density);
         }
 
         @Override public boolean valid(){
@@ -7309,8 +7311,12 @@ public final class StageActivity extends Activity {
         @Override public void exclusionsChanged(){syncSystemGestureExclusion();}
     }
 
+    private ResizeHandlePlacement resizeHandlePlacement(){
+        return draft==null?ResizeHandlePlacement.DEFAULT:draft.snapshot().options.resizeHandlePlacement;
+    }
+
     private boolean cornerInteractive(AppWindow w){
-        return w!=null&&w.ready&&!w.removed&&!w.closing&&!stageSurfaceBlocksInput(w)&&!physicalHandoffPending
+        return w!=null&&resizeHandlePlacement().enabled()&&w.ready&&!w.removed&&!w.closing&&!stageSurfaceBlocksInput(w)&&!physicalHandoffPending
                 &&!ending&&!paused&&!stopped&&!switchingDefinition&&!externalPicker&&!externalStageActive()
                 &&workspaceMode()==WorkspaceMode.STAGE&&!presentation.workspaceFullscreen()&&!presentation.stageEnlarged()
                 &&!railHidden()&&!slots.card(w.id).effectiveFreeform()&&!resizing&&!animating&&!trackingRail
@@ -7326,14 +7332,15 @@ public final class StageActivity extends Activity {
 
     private void updateCornerGrips(AppWindow w,WorkspaceCard card){
         if(cornerGrips==null)return;
-        if(workspaceMode()!=WorkspaceMode.STAGE||card==null||card.effectiveFreeform()||w.closing||w.removed
+        ResizeHandlePlacement placement=resizeHandlePlacement();
+        if(!placement.enabled()||workspaceMode()!=WorkspaceMode.STAGE||card==null||card.effectiveFreeform()||w==null||w.closing||w.removed
                 ||presentation.workspaceFullscreen()||presentation.stageEnlarged()||railHidden()||externalStageActive()
                 ||w.portraitImeVisible||lastFrameNanos!=0||resizing||fullscreenMotion.active()
                 ||!w.ready||!fillCardBounds(card,primaryGripBounds)){
             cornerGrips.hide();
             return;
         }
-        cornerGrips.place(primaryGripBounds,layout(),stageDensity(),dock);
+        cornerGrips.place(primaryGripBounds,layout(),stageDensity(),dock,placement);
     }
 
     private void updateSplitDivider(){
@@ -8996,6 +9003,11 @@ public final class StageActivity extends Activity {
             public void floatingHub(){showFloatingHubEditor(anchor,returnToMore);}
             public FloatingHubConfig floatingHubConfig(){return floatingHubConfig;}
             public void applyFloatingHubConfig(FloatingHubConfig next){StageActivity.this.applyFloatingHubConfig(next);}
+            public ResizeHandlePlacement resizeHandlePlacement(){return StageActivity.this.resizeHandlePlacement();}
+            public void setResizeHandlePlacement(ResizeHandlePlacement placement){
+                if(ending||draft==null||placement==null)return;
+                updateOptions(draft.snapshot().options.withResizeHandlePlacement(placement));
+            }
             public String liveCapsuleLocation(){return liveCapsuleLocationLabel();}
             public boolean horizontalHub(){return windowPreferences.enabled(Option.HORIZONTAL_HUB);}
             public void setHorizontalHub(boolean horizontal){
@@ -15098,6 +15110,7 @@ public final class StageActivity extends Activity {
         StageLayout currentLayout=layout();
         boolean prevDockCanvas=reservesDockCanvas(currentLayout);
         boolean prevPersistent=persistentDockActive();
+        ResizeHandlePlacement prevResizeHandle=draft.snapshot().options.resizeHandlePlacement;
         draft.options(options);
         boolean nextPersistent=persistentDockActive();
         if(nextPersistent)presentation.setFloatingControlsVisible(false);
@@ -15106,6 +15119,13 @@ public final class StageActivity extends Activity {
         if(oneStepMode()&&oneStepController!=null)oneStepController.syncWindows();
         syncFloatingHubAndDockBounds();
         syncSideSecondaryAction();
+        if(prevResizeHandle!=options.resizeHandlePlacement){
+            cancelCornerDrag();
+            AppWindow p=primary();
+            if(p!=null)refreshPrimaryGrips(p);
+            else if(cornerGrips!=null)cornerGrips.hide();
+            syncSystemGestureExclusion();
+        }
         if(prevPersistent!=nextPersistent||(!floatingControlsMode()&&prevDockCanvas!=reservesDockCanvas(currentLayout))){
             layoutDirty=true;
             relayout(true);

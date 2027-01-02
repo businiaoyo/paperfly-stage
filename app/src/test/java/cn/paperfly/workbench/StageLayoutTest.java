@@ -1,5 +1,6 @@
 package cn.paperfly.workbench;
 
+import cn.paperfly.workbench.model.ResizeHandlePlacement;
 import cn.paperfly.workbench.model.WorkspaceStyle;
 import java.util.Arrays;
 import java.util.List;
@@ -1577,5 +1578,63 @@ public class StageLayoutTest {
         // Matching aspect ratio clears crop back to identity.
         StageLayout.computeFullCoverCrop(180f, 360f, 1080, 2160, crop);
         assertTrue(crop.isIdentity());
+    }
+
+    @Test public void cornerHandlesShareGeometryAndHitRulesAcrossAllFourPlacements() {
+        StageLayout layout = new StageLayout(2560, 1704, 2f, false, 3, WorkspaceStyle.DEFAULT);
+        layout.dockInset = layout.dockInsetDp() * 2f;
+        StageLayout.Bounds card = layout.target(0, 0);
+        StageLayout.CornerHandles handles = new StageLayout.CornerHandles();
+
+        float leftMarkX = card.left + 16f, leftMarkY = card.bottom - 16f;
+        float rightMarkX = card.right - 16f, rightMarkY = card.bottom - 16f;
+        float centerX = (card.left + card.right) * .5f, centerY = (card.top + card.bottom) * .5f;
+
+        // LEFT: only left corner active and hit-testable; right corner passes through.
+        assertTrue(layout.placeCornerHandles(card, true, 0f, 2560f, card.bottom + 16f, ResizeHandlePlacement.LEFT, handles));
+        assertTrue(handles.visible);
+        assertTrue(handles.left.active);
+        assertFalse(handles.right.active);
+        assertEquals(StageLayout.CornerSide.LEFT, handles.hitCorner(leftMarkX, leftMarkY));
+        assertTrue(handles.consumesDown(StageLayout.CornerSide.LEFT, leftMarkX, leftMarkY));
+        assertEquals(StageLayout.CornerSide.NONE, handles.hitCorner(rightMarkX, rightMarkY));
+        assertEquals(StageLayout.CornerSide.NONE, handles.hitCorner(centerX, centerY));
+        assertEquals(card.bottom + 16f, handles.left.bottom(), .01f);
+
+        // RIGHT: only right corner active and mirrored symmetrically; left corner passes through.
+        assertTrue(layout.placeCornerHandles(card, true, 0f, 2560f, card.bottom + 16f, ResizeHandlePlacement.RIGHT, handles));
+        assertTrue(handles.visible);
+        assertFalse(handles.left.active);
+        assertTrue(handles.right.active);
+        assertEquals(handles.left.reach, handles.right.reach, .001f);
+        assertEquals(StageLayout.CornerSide.NONE, handles.hitCorner(leftMarkX, leftMarkY));
+        assertEquals(StageLayout.CornerSide.RIGHT, handles.hitCorner(rightMarkX, rightMarkY));
+        assertTrue(handles.consumesDown(StageLayout.CornerSide.RIGHT, rightMarkX, rightMarkY));
+        assertEquals(card.bottom + 16f, handles.right.bottom(), .01f);
+
+        // BOTH: both bottom corners active and independently hit-testable.
+        assertTrue(layout.placeCornerHandles(card, false, 0f, 0f, 0f, ResizeHandlePlacement.BOTH, handles));
+        assertTrue(handles.visible);
+        assertTrue(handles.left.active);
+        assertTrue(handles.right.active);
+        assertEquals(StageLayout.CornerSide.LEFT, handles.hitCorner(leftMarkX, leftMarkY));
+        assertEquals(StageLayout.CornerSide.RIGHT, handles.hitCorner(rightMarkX, rightMarkY));
+        assertEquals(StageLayout.CornerSide.NONE, handles.hitCorner(centerX, centerY));
+        // When dock is hidden, below extends to 16dp (32px at density 2) instead of clamping to dockTop=0.
+        assertEquals(card.bottom + 32f, handles.left.bottom(), .01f);
+        assertEquals(card.bottom + 32f, handles.right.bottom(), .01f);
+
+        // OFF: hidden completely, neither corner active or hit-testable.
+        assertFalse(layout.placeCornerHandles(card, false, 0f, 0f, 0f, ResizeHandlePlacement.OFF, handles));
+        assertFalse(handles.visible);
+        assertFalse(handles.left.active);
+        assertFalse(handles.right.active);
+        assertEquals(StageLayout.CornerSide.NONE, handles.hitCorner(leftMarkX, leftMarkY));
+        assertEquals(StageLayout.CornerSide.NONE, handles.hitCorner(rightMarkX, rightMarkY));
+
+        // Too-small card hides handles even when placement is BOTH.
+        StageLayout.Bounds tiny = new StageLayout.Bounds(100f, 100f, 200f, 180f);
+        assertFalse(layout.placeCornerHandles(tiny, false, 0f, 0f, 0f, ResizeHandlePlacement.BOTH, handles));
+        assertFalse(handles.visible);
     }
 }

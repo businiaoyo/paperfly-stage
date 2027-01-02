@@ -8,15 +8,18 @@ import android.graphics.Path;
 import android.graphics.Rect;
 import android.view.HapticFeedbackConstants;
 import android.view.MotionEvent;
+import android.view.PointerIcon;
 import android.view.View;
 import android.view.ViewConfiguration;
+import cn.paperfly.workbench.external.ExternalPointerTarget;
+import cn.paperfly.workbench.model.ResizeHandlePlacement;
 import cn.paperfly.workbench.model.WorkspaceStyle;
 import java.util.List;
 import java.util.function.Predicate;
 
 /** Non-modal corner affordances. Observe DOWN in normal Z order, claim only a drag. */
 @SuppressLint("ViewConstructor") // Always created with the owning Stage, never inflated.
-final class StageCornerGrips extends View {
+final class StageCornerGrips extends View implements ExternalPointerTarget {
     interface Host {
         StageCornerGesture begin(boolean right, float widthDp, float heightDp);
         boolean valid();
@@ -26,17 +29,14 @@ final class StageCornerGrips extends View {
         void exclusionsChanged();
     }
 
-    // Keep both anchors for card width and label centering, even with one grip.
-    private static final boolean SHOW_RIGHT_GRIP = false;
     private final Host host;
-    private final StageCornerGesture.Corner left = new StageCornerGesture.Corner(false);
-    private final StageCornerGesture.Corner right = new StageCornerGesture.Corner(true);
+    private final StageLayout.CornerHandles handles = new StageLayout.CornerHandles();
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Path arc = new Path();
     private final int slop;
     private StageCornerGesture gesture;
     private boolean rightPressed, claimed, swallow, previewPosted;
-    private float startX, startY, centerY;
+    private float startX, startY;
     private long downTime;
     private int shown;
     private String label;
@@ -59,29 +59,51 @@ final class StageCornerGrips extends View {
         setVisibility(INVISIBLE);
     }
 
-    void place(float[] bounds, StageLayout layout, float density, View dock) {
-        float x = bounds[0], r = bounds[2], b = bounds[3], width = r - x;
-        if (width < 2 * StageCornerGesture.TARGET * density || b - bounds[1] < 48 * density) {
+    static Shape pointerShapeFor(StageLayout.CornerSide side) {
+        if (side == null) return null;
+        return switch (side) {
+            case LEFT -> Shape.DIAGONAL_UP;
+            case RIGHT -> Shape.DIAGONAL_DOWN;
+            case NONE -> null;
+        };
+    }
+
+    @Override public Shape pointerShape(float x, float y) {
+        if (getVisibility() != VISIBLE || !handles.visible) return null;
+        if (claimed) return pointerShapeFor(rightPressed ? StageLayout.CornerSide.RIGHT : StageLayout.CornerSide.LEFT);
+        return pointerShapeFor(handles.hitCorner(x, y));
+    }
+
+    @Override public PointerIcon onResolvePointerIcon(MotionEvent event, int pointerIndex) {
+        if (getVisibility() != VISIBLE || !handles.visible) return null;
+        Shape shape = pointerShape(event.getX(pointerIndex), event.getY(pointerIndex));
+        return shape == null ? null : HostPointerIcons.forShape(getContext(), shape);
+    }
+
+    void place(float[] bounds, StageLayout layout, float density, View dock, ResizeHandlePlacement placement) {
+        boolean dockVisible = dock != null && dock.getVisibility() == VISIBLE;
+        float dl = dockVisible ? dock.getX() : 0f;
+        float dr = dockVisible ? dl + dock.getWidth() : 0f;
+        float dt = dockVisible ? dock.getY() : 0f;
+
+        boolean wasVisible = getVisibility() == VISIBLE && handles.visible;
+        ResizeHandlePlacement prevPlacement = handles.placement;
+        float prevLeftX = handles.left.x, prevRightX = handles.right.x;
+        float prevY = handles.left.y, prevDensity = handles.density(), prevCenterY = handles.centerY();
+        float prevLeftOutside = handles.left.outside, prevLeftBelow = handles.left.below;
+        float prevRightOutside = handles.right.outside, prevRightBelow = handles.right.below;
+
+        if (!handles.place(bounds[0], bounds[1], bounds[2], bounds[3], layout, density,
+                dockVisible, dl, dr, dt, placement)) {
             hide();
             return;
         }
-        float dl = 0, dr = 0, dt = 0;
-        if (dock != null && dock.getVisibility() == VISIBLE) {
-            dl = dock.getX();
-            dr = dl + dock.getWidth();
-            dt = dock.getY();
-        }
-        float free = (layout.bottomRail() ? layout.railTop() : layout.viewportHeight()) - b;
-        float lSpace = x, rSpace = layout.viewportWidth() - r;
-        if (!layout.horizontalRail()) {
-            if (layout.railLeft() == 0) lSpace -= layout.railWidth();
-            else rSpace -= layout.railWidth();
-        }
-        boolean changed = getVisibility() != VISIBLE || left.x != x || right.x != r || left.y != b
-                || left.density != density || centerY != (bounds[1] + b) * .5f;
-        left.place(x, b, width, lSpace, free, dl, dr, dt, density);
-        right.place(r, b, width, rSpace, free, dl, dr, dt, density);
-        centerY = (bounds[1] + b) * .5f;
+        boolean changed = !wasVisible || prevPlacement != handles.placement
+                || prevLeftX != handles.left.x || prevRightX != handles.right.x
+                || prevY != handles.left.y || prevDensity != handles.density()
+                || prevCenterY != handles.centerY()
+                || prevLeftOutside != handles.left.outside || prevLeftBelow != handles.left.below
+                || prevRightOutside != handles.right.outside || prevRightBelow != handles.right.below;
         if (changed) {
             // The Stage survives density changes. Keep the handles above the primary
             // card (40 dp) and below banners, dividers and the Dock.
@@ -90,9 +112,10 @@ final class StageCornerGrips extends View {
             // Use the card's circle center, keeping a uniform inset throughout the bend.
             float center = StagePresentation.PRIMARY_CORNER_DP;
             float inset = 6, far = 2 * center - inset;
-            arc.moveTo(inset, -left.reach);
+            float reach = handles.reachDp();
+            arc.moveTo(inset, -reach);
             arc.arcTo(inset, -far, far, -inset, 180, -90, false);
-            arc.lineTo(left.reach, -inset);
+            arc.lineTo(reach, -inset);
             setVisibility(VISIBLE);
             invalidate();
             if (!tracking()) host.exclusionsChanged();
@@ -100,6 +123,7 @@ final class StageCornerGrips extends View {
     }
 
     void hide() {
+        handles.clear();
         if (getVisibility() == VISIBLE) {
             setVisibility(INVISIBLE);
             host.exclusionsChanged();
@@ -107,12 +131,13 @@ final class StageCornerGrips extends View {
     }
 
     void addExclusions(List<Rect> scene, List<Rect> touch, int ox, int oy) {
-        if (getVisibility() != VISIBLE) return;
-        addEdge(left, scene, touch, ox, oy);
-        if (SHOW_RIGHT_GRIP) addEdge(right, scene, touch, ox, oy);
+        if (getVisibility() != VISIBLE || !handles.visible) return;
+        addEdge(handles.left, scene, touch, ox, oy);
+        addEdge(handles.right, scene, touch, ox, oy);
     }
 
-    private void addEdge(StageCornerGesture.Corner c, List<Rect> scene, List<Rect> touch, int ox, int oy) {
+    private void addEdge(StageLayout.CornerHandle c, List<Rect> scene, List<Rect> touch, int ox, int oy) {
+        if (!c.active) return;
         int band = Math.round(24 * c.density);
         int l = Math.max(0, Math.round(c.left())), r = Math.min(getWidth(), Math.round(c.right()));
         if (l >= band && r <= getWidth() - band) return;
@@ -127,13 +152,14 @@ final class StageCornerGrips extends View {
 
     @SuppressLint("ClickableViewAccessibility")
     @Override public boolean onTouchEvent(MotionEvent e) {
-        if (e.getActionMasked() != MotionEvent.ACTION_DOWN || tracking() || e.getPointerCount() != 1
+        if (e.getActionMasked() != MotionEvent.ACTION_DOWN || tracking() || !handles.visible || e.getPointerCount() != 1
                 || StylusInputPolicy.isStylusOrPalmPointer(e.getToolType(0), e.getSource())
                 || e.isButtonPressed(MotionEvent.BUTTON_SECONDARY)) return false;
         float x = e.getX(), y = e.getY();
-        rightPressed = SHOW_RIGHT_GRIP && right.hit(x, y);
-        if (!rightPressed && !left.hit(x, y)) return false;
-        gesture = host.begin(rightPressed, (right.x - left.x) / left.density, (left.y - centerY) * 2 / left.density);
+        StageLayout.CornerSide hit = handles.hitCorner(x, y);
+        if (hit == StageLayout.CornerSide.NONE) return false;
+        rightPressed = hit == StageLayout.CornerSide.RIGHT;
+        gesture = host.begin(rightPressed, handles.cardWidthDp(), handles.cardHeightDp());
         if (gesture == null) return false;
         startX = e.getRawX();
         startY = e.getRawY();
@@ -141,7 +167,7 @@ final class StageCornerGrips extends View {
         shown = gesture.size;
         // On the visible grip never press a control underneath. In the padding only
         // a real drag cancels the app, leaving normal taps and long presses intact.
-        return y >= left.y || x < left.x || x >= right.x || (rightPressed ? right : left).onMark(x,y);
+        return handles.consumesDown(hit, x, y);
     }
 
     boolean intercept(MotionEvent e, Predicate<MotionEvent> downstream) {
@@ -178,7 +204,8 @@ final class StageCornerGrips extends View {
             host.holdDock();
         }
         boolean armed = gesture.armed;
-        gesture.move(dx / left.density, dy / left.density);
+        float density = handles.density();
+        gesture.move(dx / density, dy / density);
         if (up) {
             boolean handoff = gesture.armed && armed;
             finish(!handoff && gesture.changed() ? gesture.result() : null, handoff);
@@ -216,20 +243,21 @@ final class StageCornerGrips extends View {
 
     @Override protected void onDraw(Canvas canvas) {
         super.onDraw(canvas);
-        drawCorner(canvas, left, claimed && !rightPressed);
-        if (SHOW_RIGHT_GRIP) drawCorner(canvas, right, claimed && rightPressed);
+        if (!handles.visible) return;
+        if (handles.left.active) drawCorner(canvas, handles.left, claimed && !rightPressed);
+        if (handles.right.active) drawCorner(canvas, handles.right, claimed && rightPressed);
         if (label == null) return;
-        float d = left.density, x = (left.x + right.x) * .5f;
+        float d = handles.density(), x = handles.centerX(), cy = handles.centerY();
         paint.setStyle(Paint.Style.FILL);
         paint.setTextSize(16 * d);
         float half = paint.measureText(label) * .5f + 16 * d;
         paint.setColor(gesture.armed ? 0xf506705e : 0xe319202c);
-        canvas.drawRoundRect(x - half, centerY - 21*d, x + half, centerY + 21*d, 21*d, 21*d, paint);
+        canvas.drawRoundRect(x - half, cy - 21 * d, x + half, cy + 21 * d, 21 * d, 21 * d, paint);
         paint.setColor(0xffffffff);
-        canvas.drawText(label, x, centerY - (paint.descent() + paint.ascent()) * .5f, paint);
+        canvas.drawText(label, x, cy - (paint.descent() + paint.ascent()) * .5f, paint);
     }
 
-    private void drawCorner(Canvas canvas, StageCornerGesture.Corner c, boolean active) {
+    private void drawCorner(Canvas canvas, StageLayout.CornerHandle c, boolean active) {
         int save = canvas.save();
         canvas.translate(c.x, c.y);
         canvas.scale(c.sign * c.density, c.density);

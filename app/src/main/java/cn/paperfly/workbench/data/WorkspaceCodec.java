@@ -21,6 +21,7 @@ import cn.paperfly.workbench.model.DesktopGestures;
 import cn.paperfly.workbench.model.DesktopShortcuts;
 import cn.paperfly.workbench.model.DesktopTrayPreferences;
 import cn.paperfly.workbench.model.ReloadAppPolicy;
+import cn.paperfly.workbench.model.ResizeHandlePlacement;
 import cn.paperfly.workbench.model.WorkspaceMode;
 import cn.paperfly.workbench.model.WorkspaceOptions;
 import cn.paperfly.workbench.model.WindowPlacement;
@@ -72,7 +73,8 @@ public final class WorkspaceCodec {
     private static final int DESKTOP_TRAY = 53;
     private static final int PC_FOUR_FINGER_BACK = 53;
     private static final int AUTO_HIDE_TASKBAR = 54;
-    public static final int SCHEMA_VERSION = AUTO_HIDE_TASKBAR;
+    private static final int STAGE_RESIZE_HANDLE_PLACEMENT = 55;
+    public static final int SCHEMA_VERSION = STAGE_RESIZE_HANDLE_PLACEMENT;
 
     public WorkspaceLibrary decode(String json) throws IOException {
         return decode(json, (Supplier<Map<Integer, String>>) Collections::emptyMap);
@@ -966,6 +968,8 @@ public final class WorkspaceCodec {
     private WorkspaceOptions readOptions(JSONObject options, int version, SchemaFormat format) throws JSONException {
         if ((version >= OPEN_CANVAS_LAYOUT) != options.has("openCanvas"))
             throw new IllegalArgumentException("Unexpected Open Canvas layout");
+        if ((version >= STAGE_RESIZE_HANDLE_PLACEMENT) != options.has("resizeHandlePlacement"))
+            throw new IllegalArgumentException("Unexpected resize handle placement");
         List<String> recent = strings(options.getJSONArray("recentApps"));
         List<String> minimized = strings(options.getJSONArray("minimizedWindows"));
         LinkedHashSet<String> minimizedIds = new LinkedHashSet<>(minimized);
@@ -994,7 +998,14 @@ public final class WorkspaceCodec {
         List<String> parallelVisible = format.hasParallelVisibleCards
                 ? strings(options.getJSONArray("parallelVisibleCards")) : Collections.emptyList();
         WorkspaceOptions result = WorkspaceOptions.fromDockEntries(entries, recent, minimizedIds, visible, autoHide, parallelVisible);
-        return version < OPEN_CANVAS_LAYOUT ? result : result.withOpenCanvas(readOpenCanvas(options.getJSONObject("openCanvas")));
+        if (version >= OPEN_CANVAS_LAYOUT) {
+            result = result.withOpenCanvas(readOpenCanvas(options.getJSONObject("openCanvas")));
+        }
+        if (version >= STAGE_RESIZE_HANDLE_PLACEMENT) {
+            result = result.withResizeHandlePlacement(
+                    ResizeHandlePlacement.valueOf(requiredString(options, "resizeHandlePlacement")));
+        }
+        return result;
     }
 
     private OpenCanvasPreferences readOpenCanvas(JSONObject value) throws JSONException {
@@ -1033,6 +1044,7 @@ public final class WorkspaceCodec {
         return new JSONObject().put("dockEntries", entries).put("recentApps", new JSONArray(options.recentApps))
                 .put("parallelVisibleCards", new JSONArray(options.parallelVisibleCards))
                 .put("openCanvas", writeOpenCanvas(options.openCanvas))
+                .put("resizeHandlePlacement", options.resizeHandlePlacement.name())
                 .put("minimizedWindows", new JSONArray(options.minimizedWindows))
                 .put("dockVisible", options.dockVisible).put("dockAutoHide", options.dockAutoHide);
     }

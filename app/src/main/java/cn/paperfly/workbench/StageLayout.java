@@ -1,5 +1,6 @@
 package cn.paperfly.workbench;
 
+import cn.paperfly.workbench.model.ResizeHandlePlacement;
 import cn.paperfly.workbench.model.WorkspaceStyle;
 
 /** Pure placement policy shared by previews, gestures and fullscreen canvas sizing. All outputs are physical pixels. */
@@ -808,5 +809,137 @@ final class StageLayout {
         }
         float mx = sy / sx;
         out.set(mx, 1f, canvasWidth * (1f - mx) * 0.5f, 0f, true);
+    }
+
+    static final float CORNER_HANDLE_TARGET_DP = 44f;
+    static final float CORNER_HANDLE_MIN_HEIGHT_DP = 48f;
+
+    enum CornerSide { NONE, LEFT, RIGHT }
+
+    /** Single bottom corner grip geometry and hit-test region (all coordinates in scene pixels, metrics in dp). */
+    static final class CornerHandle {
+        final int sign;
+        boolean active;
+        float x, y, density, reach, outside, below, stem, lip;
+
+        CornerHandle(boolean right) { sign = right ? -1 : 1; }
+
+        void clear() {
+            active = false;
+        }
+
+        void place(float anchor, float bottom, float width, float sideSpace, float bottomSpace,
+                   boolean dockVisible, float dockLeft, float dockRight, float dockTop,
+                   float density, boolean active) {
+            this.density = density;
+            this.active = active;
+            x = anchor;
+            y = bottom;
+            float narrow = Math.min(1f, Math.max(0f, (212f - width / density) / 88f));
+            reach = 27f - 9f * narrow;
+            stem = 18f - 5f * narrow;
+            lip = 15f - 5f * narrow;
+            outside = Math.max(0f, Math.min(sideSpace / density - 2f, 12f + 10f * narrow));
+            float l = left();
+            if (dockVisible && l < dockRight && right() > dockLeft) {
+                bottomSpace = Math.min(bottomSpace, dockTop - bottom);
+            }
+            below = Math.max(0f, Math.min(16f, bottomSpace / density));
+        }
+
+        float left() { return x - (sign > 0 ? outside : CORNER_HANDLE_TARGET_DP - outside) * density; }
+        float right() { return left() + CORNER_HANDLE_TARGET_DP * density; }
+        float top() { return y - (CORNER_HANDLE_TARGET_DP - below) * density; }
+        float bottom() { return y + below * density; }
+
+        boolean onMark(float px, float py) {
+            if (!active || density <= 0f) return false;
+            float u = sign * (px - x) / density, v = (y - py) / density;
+            return u <= reach + 2f && v <= reach + 2f && Math.min(u, v) <= 12f;
+        }
+
+        boolean hit(float px, float py) {
+            if (!active || density <= 0f) return false;
+            float u = sign * (px - x) / density, v = (y - py) / density;
+            return u >= -outside && u <= CORNER_HANDLE_TARGET_DP - outside
+                    && v >= -below && v <= CORNER_HANDLE_TARGET_DP - below
+                    && (u <= stem || v <= lip || u + v <= stem + lip + 4f);
+        }
+    }
+
+    /**
+     * Reusable shared geometry & hit-test source for the Stage primary card's bottom corner handles.
+     * Both drawing, touch hit-testing, hover pointer icons and system gesture exclusions read from here.
+     */
+    static final class CornerHandles {
+        final CornerHandle left = new CornerHandle(false);
+        final CornerHandle right = new CornerHandle(true);
+        ResizeHandlePlacement placement = ResizeHandlePlacement.OFF;
+        boolean visible;
+        float centerY;
+
+        void clear() {
+            visible = false;
+            placement = ResizeHandlePlacement.OFF;
+            left.clear();
+            right.clear();
+        }
+
+        boolean place(float cardLeft, float cardTop, float cardRight, float cardBottom,
+                      StageLayout layout, float density, boolean dockVisible,
+                      float dockLeft, float dockRight, float dockTop,
+                      ResizeHandlePlacement placement) {
+            ResizeHandlePlacement resolved = placement == null ? ResizeHandlePlacement.DEFAULT : placement;
+            float width = cardRight - cardLeft;
+            float height = cardBottom - cardTop;
+            if (!resolved.enabled() || density <= 0f
+                    || width < 2f * CORNER_HANDLE_TARGET_DP * density
+                    || height < CORNER_HANDLE_MIN_HEIGHT_DP * density) {
+                clear();
+                return false;
+            }
+            float free = (layout.bottomRail() ? layout.railTop() : layout.viewportHeight()) - cardBottom;
+            float lSpace = cardLeft;
+            float rSpace = layout.viewportWidth() - cardRight;
+            if (!layout.horizontalRail()) {
+                if (layout.railLeft() == 0f) lSpace -= layout.railWidth();
+                else rSpace -= layout.railWidth();
+            }
+            left.place(cardLeft, cardBottom, width, lSpace, free, dockVisible, dockLeft, dockRight, dockTop,
+                    density, resolved.showsLeft());
+            right.place(cardRight, cardBottom, width, rSpace, free, dockVisible, dockLeft, dockRight, dockTop,
+                    density, resolved.showsRight());
+            this.placement = resolved;
+            this.centerY = (cardTop + cardBottom) * .5f;
+            this.visible = true;
+            return true;
+        }
+
+        float density() { return left.density; }
+        float reachDp() { return left.reach; }
+        float centerX() { return (left.x + right.x) * .5f; }
+        float centerY() { return centerY; }
+        float cardWidthDp() { return (right.x - left.x) / left.density; }
+        float cardHeightDp() { return (left.y - centerY) * 2f / left.density; }
+
+        CornerSide hitCorner(float px, float py) {
+            if (!visible) return CornerSide.NONE;
+            if (right.hit(px, py)) return CornerSide.RIGHT;
+            if (left.hit(px, py)) return CornerSide.LEFT;
+            return CornerSide.NONE;
+        }
+
+        boolean consumesDown(CornerSide side, float px, float py) {
+            if (!visible || side == CornerSide.NONE) return false;
+            CornerHandle corner = side == CornerSide.RIGHT ? right : left;
+            return py >= corner.y || px < left.x || px >= right.x || corner.onMark(px, py);
+        }
+    }
+
+    boolean placeCornerHandles(Bounds card, boolean dockVisible, float dockLeft, float dockRight, float dockTop,
+                               ResizeHandlePlacement placement, CornerHandles out) {
+        if (card == null || out == null) return false;
+        return out.place(card.left, card.top, card.right, card.bottom, this, density,
+                dockVisible, dockLeft, dockRight, dockTop, placement);
     }
 }

@@ -141,6 +141,7 @@ public final class LegacyWorkspaceFixture {
    style.remove("customPortraitHorizontalRailDp");style.remove("customLandscapeHorizontalRailDp");
    if(style.optInt("cardMode",-1)==cn.paperfly.workbench.model.WorkspaceStyle.CARDS_CUSTOM)style.put("cardMode",0);
   }
+  if(version<55&&definition.has("options"))definition.getJSONObject("options").remove("resizeHandlePlacement");
   if(version<51&&definition.has("options"))definition.getJSONObject("options").remove("openCanvas");
   if(version<30&&definition.has("options"))definition.getJSONObject("options").remove("parallelVisibleCards");
   if(version<27)definition.getJSONObject("style").remove("flatRail");
