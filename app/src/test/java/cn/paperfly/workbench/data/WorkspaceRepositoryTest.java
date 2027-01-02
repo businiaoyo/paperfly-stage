@@ -3407,4 +3407,78 @@ public class WorkspaceRepositoryTest {
         v44.put("desktopShortcuts", JSONObject.NULL);
         rejectWithoutWriting(v44);
     }
+
+    @Test public void stageResizeHandlePlacementMigratesFromSchema54RoundTripsAndIsolatesSavedRecipes() throws Exception {
+        Disk disk = new Disk();
+        JSONObject v54 = developmentFixture(54);
+        String original = disk.document = v54.toString();
+        WorkspaceRepository repo = new WorkspaceRepository(disk);
+
+        // Failed migration write never publishes cache or corrupts source file.
+        disk.fail = true;
+        assertThrows(IOException.class, repo::load);
+        assertEquals(original, disk.document);
+
+        disk.fail = false;
+        WorkspaceLibrary migrated = repo.load();
+        assertEquals(WorkspaceCodec.SCHEMA_VERSION, new JSONObject(disk.document).getInt("schemaVersion"));
+        assertEquals(ResizeHandlePlacement.LEFT, migrated.current.options.resizeHandlePlacement);
+        assertEquals(ResizeHandlePlacement.LEFT, migrated.saved.get(0).options.resizeHandlePlacement);
+        assertEquals("preset", migrated.saved.get(0).id);
+        assertEquals("split", migrated.saved.get(0).cards.get(0).id);
+
+        // All four placements round-trip cleanly on current without mutating saved recipes.
+        for (ResizeHandlePlacement placement : new ResizeHandlePlacement[]{
+                ResizeHandlePlacement.RIGHT, ResizeHandlePlacement.BOTH,
+                ResizeHandlePlacement.OFF, ResizeHandlePlacement.LEFT}) {
+            WorkspaceDefinition updated = migrated.current.withOptions(
+                    migrated.current.options.withResizeHandlePlacement(placement));
+            String before = disk.document;
+            disk.fail = true;
+            assertThrows(IOException.class, () -> repo.saveCurrent(updated));
+            assertEquals(before, disk.document);
+
+            disk.fail = false;
+            repo.saveCurrent(updated);
+            WorkspaceLibrary reloaded = new WorkspaceRepository(disk).load();
+            assertEquals(placement, reloaded.current.options.resizeHandlePlacement);
+            assertEquals(ResizeHandlePlacement.LEFT, reloaded.saved.get(0).options.resizeHandlePlacement);
+        }
+
+        // Saving a recipe preserves its resizeHandlePlacement and survives activation & reload.
+        WorkspaceDefinition offCurrent = repo.load().current.withOptions(
+                repo.load().current.options.withResizeHandlePlacement(ResizeHandlePlacement.OFF));
+        WorkspaceDefinition savedOff = repo.saveAs(offCurrent, "防误触组合");
+        assertEquals(ResizeHandlePlacement.OFF, savedOff.options.resizeHandlePlacement);
+        repo.saveCurrent(offCurrent.withOptions(offCurrent.options.withResizeHandlePlacement(ResizeHandlePlacement.BOTH)));
+        assertEquals(ResizeHandlePlacement.BOTH, new WorkspaceRepository(disk).load().current.options.resizeHandlePlacement);
+        WorkspaceDefinition activated = repo.activate(savedOff.id);
+        assertEquals(ResizeHandlePlacement.OFF, activated.options.resizeHandlePlacement);
+        assertEquals(ResizeHandlePlacement.OFF, new WorkspaceRepository(disk).load().current.options.resizeHandlePlacement);
+    }
+
+    @Test public void rejectsMissingInvalidOutOfVersionAndFutureResizeHandlePlacementWithoutWriting() throws Exception {
+        for (Object invalid : Arrays.asList("TOP", "left", "", 1, true, JSONObject.NULL, null)) {
+            JSONObject root = new JSONObject(codec.encode(codec.migrateLegacy("[\"a/.Main\"]")));
+            root.getJSONObject("current").getJSONObject("options").put("resizeHandlePlacement", invalid);
+            rejectWithoutWriting(root);
+        }
+        // Missing resizeHandlePlacement in schema 55 is rejected.
+        JSONObject missing = new JSONObject(codec.encode(codec.migrateLegacy("[\"a/.Main\"]")));
+        missing.getJSONObject("current").getJSONObject("options").remove("resizeHandlePlacement");
+        rejectWithoutWriting(missing);
+
+        // Schema 54 carrying schema 55 field is rejected.
+        JSONObject legacy54 = developmentFixture(54);
+        legacy54.getJSONObject("current").getJSONObject("options").put("resizeHandlePlacement", "RIGHT");
+        rejectWithoutWriting(legacy54);
+
+        // Future schema version is rejected without overwriting disk.
+        JSONObject future = new JSONObject(codec.encode(codec.migrateLegacy("[\"a/.Main\"]")))
+                .put("schemaVersion", WorkspaceCodec.SCHEMA_VERSION + 1);
+        rejectWithoutWriting(future);
+
+        // Null placement rejected at model boundary.
+        assertThrows(IllegalArgumentException.class, () -> WorkspaceOptions.DEFAULT.withResizeHandlePlacement(null));
+    }
 }

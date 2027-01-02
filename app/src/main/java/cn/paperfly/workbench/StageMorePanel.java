@@ -24,6 +24,7 @@ import android.widget.TextView;
 import cn.paperfly.workbench.model.DeepPressDragConfig;
 import cn.paperfly.workbench.model.FloatingHubConfig;
 import cn.paperfly.workbench.model.MenuPreferences.ScreenOnMode;
+import cn.paperfly.workbench.model.ResizeHandlePlacement;
 import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.List;
@@ -87,6 +88,8 @@ final class StageMorePanel {
         default void floatingHub() {}
         default FloatingHubConfig floatingHubConfig() { return FloatingHubConfig.DEFAULT; }
         default void applyFloatingHubConfig(FloatingHubConfig next) {}
+        default ResizeHandlePlacement resizeHandlePlacement() { return ResizeHandlePlacement.DEFAULT; }
+        default void setResizeHandlePlacement(ResizeHandlePlacement placement) {}
         default String liveCapsuleLocation() { return null; }
         default boolean horizontalHub() { return false; }
         default void setHorizontalHub(boolean value) {}
@@ -490,6 +493,43 @@ final class StageMorePanel {
             this.summary = opensExternal ? "鼠标速度 · 触控板 · 分辨率与刷新率" : summary;
             this.keywords = opensExternal ? keywords + " 指针速度 鼠标灵敏度 鼠标控制方式 系统直连 工作台转发" : keywords;
         }
+
+        static List<SearchEntry> buildIndex(List<StageSettingsSpec.Section> sections) {
+            List<SearchEntry> list = new ArrayList<>();
+            list.add(new SearchEntry(Tab.CONTROLS, "悬浮控制胶囊", "按键 · 位置 · 平时形态 · 展开方向",
+                    "胶囊 细条 贴边 角落 按钮 快捷 切换模式 展开"));
+            list.add(new SearchEntry(Tab.CONTROLS, "主窗缩放拉杆", "台前调度主窗底角圆弧 · 左侧 / 右侧 / 双侧 / 关闭",
+                    "缩放拉杆 圆弧 误触 拉杆 缩放 底角 左下角 右下角 台前调度"));
+            list.add(new SearchEntry(Tab.CONTROLS, "Dock、快捷卡与外观", "底部 Dock · 顶部快捷卡 · 壁纸与主题",
+                    "dock 底栏 应用栏 大卡 快捷卡 壁纸 外观 背景 侧栏"));
+            list.add(new SearchEntry(Tab.TRANSFER, "暂存架与跨窗传输", "总开关 · 长按抓取图文 · 工作台分享联动",
+                    "暂存架 长按 拖动 分享 跨窗 传输 双指 触发时长"));
+            list.add(new SearchEntry(Tab.DISPLAY, "显示、外屏与功耗", "工作台方向 · 息屏策略 · 功耗悬浮 · 外接显示器",
+                    "方向 横屏 竖屏 息屏 亮屏 功耗 温度 外屏 dpi"));
+            list.add(new SearchEntry(Tab.INTERACTION, "交互、输入法与系统", "多指手势 · 输入法兼容 · 通知跳转 · 启动与连接",
+                    "手势 快捷键 输入法 键盘 通知 分屏 窗口 启动 连接 诊断"));
+            if (sections == null) return list;
+            for (StageSettingsSpec.Section section : sections) {
+                Tab tab = switch (section.kind) {
+                    case WINDOWS -> Tab.CONTROLS;
+                    case DISPLAY_POWER -> Tab.DISPLAY;
+                    case INTERACTION, SYSTEM -> Tab.INTERACTION;
+                };
+                for (StageSettingsSpec.Item item : section.items) {
+                    if (item.command == StageMenuPresentation.Command.FLOATING_HUB_SETTINGS) continue;
+                    Tab itemTab = (item.command == StageMenuPresentation.Command.SPLIT_CARD
+                            || item.command == StageMenuPresentation.Command.LAYOUT) ? Tab.INTERACTION : tab;
+                    boolean exists = false;
+                    for (SearchEntry e : list) {
+                        if (e.title.equals(item.title)) { exists = true; break; }
+                    }
+                    if (!exists) {
+                        list.add(new SearchEntry(itemTab, item));
+                    }
+                }
+            }
+            return list;
+        }
     }
 
     /** Lightweight IME-capable settings search overlay (keeps full-screen Settings on HostModalSurface). */
@@ -498,7 +538,7 @@ final class StageMorePanel {
         WorkbenchDialog search = new WorkbenchDialog(activity, "搜索工作台设置", null, 520).panelSurface();
         Context c = search.getContext();
 
-        List<SearchEntry> index = buildSearchIndex(sections);
+        List<SearchEntry> index = SearchEntry.buildIndex(sections);
 
         EditText queryInput = WorkbenchUi.input(c, "搜索 胶囊 / 暂存架 / Dock / 外屏…");
         queryInput.setTextSize(14f);
@@ -581,44 +621,6 @@ final class StageMorePanel {
         return search;
     }
 
-    private static List<SearchEntry> buildSearchIndex(List<StageSettingsSpec.Section> sections) {
-        List<SearchEntry> list = new ArrayList<>();
-        list.add(new SearchEntry(Tab.CONTROLS, "悬浮控制胶囊", "按键 · 位置 · 平时形态 · 展开方向",
-                "胶囊 细条 贴边 角落 按钮 快捷 切换模式 展开"));
-        list.add(new SearchEntry(Tab.CONTROLS, "Dock、快捷卡与外观", "底部 Dock · 顶部快捷卡 · 壁纸与主题",
-                "dock 底栏 应用栏 大卡 快捷卡 壁纸 外观 背景 侧栏"));
-        list.add(new SearchEntry(Tab.TRANSFER, "暂存架与跨窗传输", "总开关 · 长按抓取图文 · 工作台分享联动",
-                "暂存架 长按 拖动 分享 跨窗 传输 双指 触发时长"));
-        list.add(new SearchEntry(Tab.DISPLAY, "显示、外屏与功耗", "工作台方向 · 息屏策略 · 功耗悬浮 · 外接显示器",
-                "方向 横屏 竖屏 息屏 亮屏 功耗 温度 外屏 dpi"));
-        list.add(new SearchEntry(Tab.INTERACTION, "交互、输入法与系统", "多指手势 · 输入法兼容 · 通知跳转 · 启动与连接",
-                "手势 快捷键 输入法 键盘 通知 分屏 窗口 启动 连接 诊断"));
-        for (StageSettingsSpec.Section section : sections) {
-            Tab tab = tabFor(section.kind);
-            for (StageSettingsSpec.Item item : section.items) {
-                if (item.command == StageMenuPresentation.Command.FLOATING_HUB_SETTINGS) continue;
-                Tab itemTab = (item.command == StageMenuPresentation.Command.SPLIT_CARD
-                        || item.command == StageMenuPresentation.Command.LAYOUT) ? Tab.INTERACTION : tab;
-                boolean exists = false;
-                for (SearchEntry e : list) {
-                    if (e.title.equals(item.title)) { exists = true; break; }
-                }
-                if (!exists) {
-                    list.add(new SearchEntry(itemTab, item));
-                }
-            }
-        }
-        return list;
-    }
-
-    private static Tab tabFor(StageSettingsSpec.SectionKind kind) {
-        return switch (kind) {
-            case WINDOWS -> Tab.CONTROLS;
-            case DISPLAY_POWER -> Tab.DISPLAY;
-            case INTERACTION, SYSTEM -> Tab.INTERACTION;
-        };
-    }
-
     private static int usableWidthPx(Activity activity) {
         Rect bounds = WindowCompat.currentWindowBounds(activity);
         WindowInsets insets = WindowCompat.currentWindowInsets(activity, activity.getWindow().getDecorView());
@@ -657,10 +659,23 @@ final class StageMorePanel {
                 rest.add(item);
             }
         }
-        if (!rest.isEmpty()) {
+        ResizeHandlePlacement resizePlacement = actions.resizeHandlePlacement();
+        if (resizePlacement != null || !rest.isEmpty()) {
             sectionHeading(pane, "Dock、快捷卡与外观", null, false);
             LinearLayout group = card(pane);
-            populateItems(dialog, group, rest, actions, toggleOverrides, onLeaveForSubpage);
+            if (resizePlacement != null) {
+                ResizeHandlePlacement[] values = ResizeHandlePlacement.values();
+                String[] labels = new String[values.length];
+                for (int i = 0; i < values.length; i++) labels[i] = values[i].label;
+                choices(dialog, group, "主窗缩放拉杆",
+                        "台前调度主窗底角圆弧，容易单手误触时可移至右侧或关闭",
+                        labels, resizePlacement.ordinal(),
+                        idx -> actions.setResizeHandlePlacement(values[idx]),
+                        !rest.isEmpty());
+            }
+            if (!rest.isEmpty()) {
+                populateItems(dialog, group, rest, actions, toggleOverrides, onLeaveForSubpage);
+            }
         }
     }
 
@@ -995,12 +1010,23 @@ final class StageMorePanel {
 
     static void choices(WorkbenchDialog dialog, LinearLayout group, String title, String[] labels, int index,
                         java.util.function.IntConsumer select, boolean divider) {
+        choices(dialog, group, title, null, labels, index, select, divider);
+    }
+
+    static void choices(WorkbenchDialog dialog, LinearLayout group, String title, String detail,
+                        String[] labels, int index, java.util.function.IntConsumer select, boolean divider) {
         var c = group.getContext();
         LinearLayout box = WorkbenchUi.column(c);
         box.setPadding(dp(c, 13), dp(c, 11), dp(c, 13), dp(c, 12));
         var heading = WorkbenchUi.text(c, title, 13.5f, WorkbenchTokens.INK);
         heading.setTypeface(MEDIUM);
         box.addView(heading);
+        if (detail != null && !detail.isEmpty()) {
+            var sub = WorkbenchUi.text(c, detail, 12f, WorkbenchTokens.TERTIARY);
+            LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT);
+            slp.topMargin = dp(c, 3);
+            box.addView(sub, slp);
+        }
         WorkbenchUi.space(box, 8);
         box.addView(new WorkbenchUi.Choices(c, labels, index, select), -1, -2);
         group.addView(box);
