@@ -669,7 +669,9 @@ final class ExternalDisplayPanel {
             }
         };
         View.OnClickListener choose = v -> {
-            actions.onMouseRoute(v == system);
+            boolean next = v == system;
+            if (next == prefs.mouseRoute().direct()) return;
+            actions.onMouseRoute(next);
             bind.run();
         };
         system.setOnClickListener(choose);

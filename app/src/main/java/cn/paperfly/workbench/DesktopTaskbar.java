@@ -184,6 +184,7 @@ final class DesktopTaskbar extends FrameLayout {
         leftZone.setOrientation(LinearLayout.HORIZONTAL);
         leftZone.setBackground(WorkbenchUi.touch(context, 0, 7));
         leftZone.setFocusable(true);
+        leftZone.setTooltipText("工作台菜单");
         leftZone.setContentDescription("工作台菜单，PC 模式，桌面就绪");
         leftZone.setOnClickListener(v -> actions.onWorkspaceMenu());
         leftZone.setOnContextClickListener(v -> handleBarContextClick(viewCenterXInBar(v)));
