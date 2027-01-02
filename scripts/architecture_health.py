@@ -64,7 +64,7 @@ ROOT_CLASSES = {
         AppOrientationPolicy AppPanelGeometry AppPickerLayout CanvasBudget CanvasCommitQueue CanvasMotionMapper
         CanvasSize CardSession DesktopSession DividerActionSpec WorkspaceModeSpec DockModel FreeformGestureExclusion ImeCanvasCompat InstancePolicy
         LayoutEngine OpenCanvasLayout OpenCanvasPair OpenCanvasPeekGesture OpenCanvasPinchGesture OpenCanvasSession PaneLayout ParallelLayout DividerDoubleTap ParallelSession
-        PortraitCompatibility RailLayout RailRadialMenuLayout RotationHysteresisPolicy StageCardPose StageChromePolicy
+        PortraitCompatibility RailLayout RailRadialMenuLayout RailScrollMotion RotationHysteresisPolicy StageCardPose StageChromePolicy
         StageFullscreenMotion StageGeometry StageLayout StageMotion StagePresentation StageSettingsSpec StageSlots
         ViewportPlanner WindowActionSpec WindowCanvasPolicy
     '''.split()),

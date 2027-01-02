@@ -117,6 +117,7 @@ final class StageLayout {
         }
         float width() { return right - left; }
         float height() { return bottom - top; }
+        Bounds offsetY(float dy) { return dy == 0 ? this : new Bounds(left, top + dy, right, bottom + dy); }
     }
 
     private final int width, height, windowCount;
