@@ -69,12 +69,16 @@ public final class StageSettingsSpecTest {
                 new WorkspaceOptions(Collections.emptyList(), Collections.emptyList(), Collections.emptySet(), true, true), true));
         assertEquals("常驻显示", StageSettingsSpec.dockSummary(
                 WorkspaceOptions.DEFAULT.pin("com.a/.Main", true), true));
-        assertEquals("3 键 · 左侧", StageSettingsSpec.floatingHubSummary(FloatingHubConfig.DEFAULT));
+        assertEquals("3 键 · 自动空档", StageSettingsSpec.floatingHubSummary(FloatingHubConfig.DEFAULT));
         FloatingHubConfig bottomRight = FloatingHubConfig.DEFAULT.withPlacement(FloatingHubConfig.Placement.BOTTOM_RIGHT);
-        assertEquals("3 键 · 右侧", StageSettingsSpec.floatingHubSummary(bottomRight));
+        assertEquals("3 键 · 右下角", StageSettingsSpec.floatingHubSummary(bottomRight));
         FloatingHubConfig freeRight = FloatingHubConfig.DEFAULT.withPlacementAndPosition(
                 FloatingHubConfig.Placement.FREE_EDGE, true, 0.5f);
-        assertEquals("3 键 · 右侧", StageSettingsSpec.floatingHubSummary(freeRight));
+        assertEquals("3 键 · 右侧自由贴边", StageSettingsSpec.floatingHubSummary(freeRight));
+        FloatingHubConfig translucent = FloatingHubConfig.DEFAULT
+                .withIdleStyle(FloatingHubConfig.IdleStyle.TRANSLUCENT_CAPSULE)
+                .toggleAction(FloatingHubConfig.Action.DOCK);
+        assertEquals("4 键 · 半透明胶囊", StageSettingsSpec.floatingHubSummary(translucent));
         assertEquals("多指手势已开", StageSettingsSpec.gesturesSummary(true));
         assertEquals("多指手势已关", StageSettingsSpec.gesturesSummary(false));
         assertTrue(StageSettingsSpec.buildMoreSections(Collections.emptyList(), null).isEmpty());

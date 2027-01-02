@@ -285,7 +285,7 @@ public final class WindowCompat {
         if (window == null) return false;
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             WindowInsets hostInsets = window.getDecorView().getRootWindowInsets();
-            return hostInsets != null && !hostInsets.isVisible(WindowInsets.Type.systemBars());
+            return hostInsets != null && !hostInsets.isVisible(WindowInsets.Type.statusBars());
         }
         int flags = window.getDecorView().getSystemUiVisibility();
         return (flags & View.SYSTEM_UI_FLAG_FULLSCREEN) != 0;

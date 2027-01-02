@@ -40,9 +40,12 @@ final class TransferShelfPanel extends LinearLayout {
     private final Button choose;
     private final Button share;
     private final LinearLayout rows;
+    private final Switch enabledSwitch;
+    private final LinearLayout disableConfirm;
     private final Switch grab;
     private final TextView disabled;
     private final LinearLayout footer;
+    private boolean pendingDisable, syncingSwitch;
     private int expandedTop = -1, expandedParentHeight;
 
     TransferShelfPanel(Context context, TransferShelf shelf, Actions actions, TransferMenuDrag handles) {
@@ -54,16 +57,20 @@ final class TransferShelfPanel extends LinearLayout {
         setBackground(WorkbenchUi.panel(context, WorkbenchTokens.PANEL_RADIUS));
         setElevation(dp(12));
         setClickable(true);
-        setPadding(dp(12), dp(4), dp(12), dp(12));
+        setPadding(dp(14), dp(10), dp(14), dp(14));
         LinearLayout header = new LinearLayout(context);
         header.setGravity(Gravity.CENTER_VERTICAL);
-        title = WorkbenchUi.text(context, "", WorkbenchTokens.TITLE_SP, WorkbenchUi.INK);
-        title.setTypeface(Typeface.DEFAULT_BOLD);
-        title.setPadding(dp(6), 0, 0, 0);
+        header.setPadding(0, 0, 0, dp(8));
+        title = WorkbenchUi.text(context, "", 16, WorkbenchTokens.INK);
+        title.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        title.setPadding(dp(4), 0, 0, 0);
         header.addView(title, new LayoutParams(0, -2, 1));
-        clear = WorkbenchUi.text(context, "清空", 14, WorkbenchUi.DANGER);
+        clear = WorkbenchUi.text(context, "清空", 12.5f, WorkbenchTokens.DANGER);
+        clear.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         clear.setGravity(Gravity.CENTER);
-        clear.setBackground(WorkbenchUi.touch(context, 0, 12));
+        clear.setPadding(dp(12), 0, dp(12), 0);
+        clear.setBackground(WorkbenchUi.touch(context, WorkbenchTokens.ELEVATED, 999));
+        HostPointerIcons.setHand(clear);
         clear.setOnClickListener(v -> {
             if ("清空".contentEquals(clear.getText())) {
                 clear.setText("确认清空");
@@ -72,28 +79,92 @@ final class TransferShelfPanel extends LinearLayout {
                 refresh();
             }
         });
-        header.addView(clear, new LayoutParams(dp(76), dp(48)));
-        android.widget.ImageView close = WorkbenchUi.iconButton(context, WorkbenchIcon.Kind.CLOSE, "收起暂存架");
+        LayoutParams clearLp = new LayoutParams(-2, dp(32));
+        clearLp.setMarginEnd(dp(6));
+        header.addView(clear, clearLp);
+        android.widget.ImageButton close = WorkbenchUi.iconButton(context, WorkbenchIcon.Kind.CLOSE, "收起暂存架");
+        close.setImageDrawable(new WorkbenchIcon(WorkbenchIcon.Kind.CLOSE, WorkbenchTokens.SECONDARY));
+        close.setPadding(dp(14), dp(14), dp(14), dp(14));
+        close.setBackground(new InsetDrawable(WorkbenchUi.touch(context, WorkbenchTokens.ELEVATED, 999), dp(5)));
         close.setOnClickListener(v -> actions.dismiss());
-        header.addView(close, new LayoutParams(dp(48), dp(48)));
+        header.addView(close, new LayoutParams(dp(44), dp(44)));
         addView(header);
         ScrollView scroller = new ScrollView(context);
         rows = WorkbenchUi.column(context);
         LinearLayout body = WorkbenchUi.column(context);
         LinearLayout controls = WorkbenchUi.column(context);
-        controls.setBackground(WorkbenchUi.groupCard(context, 16));
-        Switch enabled = WorkbenchUi.toggle(context, controls, "启用暂存架", null, shelf.enabled());
+        controls.setBackground(WorkbenchUi.groupCard(context, WorkbenchTokens.GROUP_RADIUS));
+        controls.setClipToOutline(true);
+        enabledSwitch = WorkbenchUi.toggle(context, controls, "启用暂存架", "关闭后将同时停用工作台长按拖动和分享", shelf.enabled());
+        disableConfirm = WorkbenchUi.column(context);
+        disableConfirm.setPadding(dp(11), dp(9), dp(11), dp(10));
+        disableConfirm.setBackground(WorkbenchUi.touchBorder(context, 0xc812151c, WorkbenchTokens.WARN_RIM, 12));
+        TextView confirmTitle = WorkbenchUi.text(context, "关闭后将同时停用：暂存架 · 长按拖动 · 工作台分享", 12, WorkbenchTokens.WARN);
+        confirmTitle.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        disableConfirm.addView(confirmTitle);
+        TextView confirmNote = WorkbenchUi.text(context, "应用恢复原生长按，已有素材保留至退出工作台。", 12, WorkbenchTokens.SECONDARY);
+        LayoutParams noteLp = new LayoutParams(-1, -2);
+        noteLp.topMargin = dp(3);
+        disableConfirm.addView(confirmNote, noteLp);
+        LinearLayout confirmBtns = new LinearLayout(context);
+        LayoutParams btnsLp = new LayoutParams(-1, -2);
+        btnsLp.topMargin = dp(8);
+        Button cancelDisable = WorkbenchUi.button(context, "取消", false);
+        cancelDisable.setMinHeight(dp(34));
+        cancelDisable.setMinimumHeight(dp(34));
+        cancelDisable.setTextSize(12.5f);
+        cancelDisable.setOnClickListener(v -> {
+            pendingDisable = false;
+            syncingSwitch = true;
+            enabledSwitch.setChecked(true);
+            syncingSwitch = false;
+            syncVisibility();
+        });
+        Button okDisable = WorkbenchUi.button(context, "确认停用", true);
+        okDisable.setMinHeight(dp(34));
+        okDisable.setMinimumHeight(dp(34));
+        okDisable.setTextSize(12.5f);
+        okDisable.setTextColor(0xff17140d);
+        okDisable.setBackground(WorkbenchUi.touch(context, WorkbenchTokens.WARN, 11));
+        okDisable.setOnClickListener(v -> {
+            pendingDisable = false;
+            expandedTop = getTop();
+            expandedParentHeight = getParent() instanceof View ? ((View) getParent()).getHeight() : 0;
+            actions.setShelfEnabled(false);
+            syncVisibility();
+        });
+        confirmBtns.addView(cancelDisable, new LayoutParams(0, -2, 1));
+        LayoutParams okLp = new LayoutParams(0, -2, 1.25f);
+        okLp.setMarginStart(dp(8));
+        confirmBtns.addView(okDisable, okLp);
+        disableConfirm.addView(confirmBtns, btnsLp);
+        LayoutParams confirmLp = new LayoutParams(-1, -2);
+        confirmLp.setMargins(dp(10), 0, dp(10), dp(10));
+        controls.addView(disableConfirm, confirmLp);
+
+        View div = new View(context);
+        div.setBackgroundColor(WorkbenchTokens.HAIRLINE);
+        LayoutParams divLp = new LayoutParams(-1, Math.max(1, dp(1)));
+        divLp.setMarginStart(dp(13));
+        controls.addView(div, divLp);
         grab = WorkbenchUi.toggle(context, controls, "长按抓取文字与图片", null, actions.contentGrabEnabled());
         grab.setOnCheckedChangeListener((button, checked) -> actions.setContentGrabEnabled(checked));
-        enabled.setOnCheckedChangeListener((button, checked) -> {
-            expandedTop = checked ? -1 : getTop();
-            expandedParentHeight = ((View) getParent()).getHeight();
-            actions.setShelfEnabled(checked);
+        enabledSwitch.setOnCheckedChangeListener((button, checked) -> {
+            if (syncingSwitch) return;
+            if (!checked && shelf.enabled()) {
+                pendingDisable = true;
+                syncVisibility();
+                return;
+            }
+            pendingDisable = false;
+            expandedTop = -1;
+            expandedParentHeight = getParent() instanceof View ? ((View) getParent()).getHeight() : 0;
+            actions.setShelfEnabled(true);
             syncVisibility();
         });
         body.addView(controls);
-        disabled = WorkbenchUi.text(context, "暂存架已关闭，已有素材保留到退出工作台。", 13, WorkbenchUi.MUTED);
-        disabled.setPadding(dp(6), dp(14), dp(6), dp(8));
+        disabled = WorkbenchUi.text(context, "暂存架已关闭，工作台长按拖动和分享已同步停用；已有素材保留到退出工作台。", 12.5f, WorkbenchTokens.WARN);
+        disabled.setPadding(dp(6), dp(12), dp(6), dp(6));
         body.addView(disabled);
         body.addView(rows);
         scroller.addView(body, new ScrollView.LayoutParams(-1, -2));
@@ -135,7 +206,12 @@ final class TransferShelfPanel extends LinearLayout {
 
     private void syncVisibility() {
         boolean enabled = shelf.enabled();
+        if (!enabled) pendingDisable = false;
         boolean hasItems = enabled && shelf.size() > 0;
+        syncingSwitch = true;
+        enabledSwitch.setChecked(enabled && !pendingDisable);
+        syncingSwitch = false;
+        disableConfirm.setVisibility(enabled && pendingDisable ? VISIBLE : GONE);
         title.setText(hasItems ? "暂存架 · " + shelf.size() : "暂存架");
         clear.setText("清空");
         clear.setVisibility(hasItems ? VISIBLE : GONE);
@@ -153,11 +229,11 @@ final class TransferShelfPanel extends LinearLayout {
     private CheckBox selectionBox(Context context) {
         CheckBox check = new CheckBox(context);
         check.setButtonDrawable(null);
-        var blank = WorkbenchUi.shape(context, WorkbenchUi.FIELD, 6);
-        blank.setStroke(dp(1), WorkbenchUi.MUTED);
+        var blank = WorkbenchUi.shape(context, 0, 6);
+        blank.setStroke(Math.max(1, dp(1)), 0x44ffffff);
         var marked = new LayerDrawable(new android.graphics.drawable.Drawable[]{
-                WorkbenchUi.shape(context, WorkbenchUi.SUCCESS, 6),
-                new InsetDrawable(new WorkbenchIcon(WorkbenchIcon.Kind.CHECK, WorkbenchUi.ON_ACCENT), dp(2))});
+                WorkbenchUi.shape(context, WorkbenchTokens.ACCENT, 6),
+                new InsetDrawable(new WorkbenchIcon(WorkbenchIcon.Kind.CHECK, WorkbenchTokens.ON_ACCENT), dp(2))});
         StateListDrawable states = new StateListDrawable();
         states.addState(new int[]{android.R.attr.state_checked}, marked);
         states.addState(new int[]{}, blank);

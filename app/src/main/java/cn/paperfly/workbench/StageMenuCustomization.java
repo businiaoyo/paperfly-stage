@@ -93,21 +93,26 @@ final class StageMenuCustomization {
                 : new MenuSlots(left, right, s.parallelHeroLeft, s.parallelHeroRight, s.phoneSideAction);
     }
 
+    // Grouped contiguously by Category so section headers never repeat interleaved.
     private static final List<MenuSlotAction> PHONE_SIDE_ORDER = Collections.unmodifiableList(Arrays.asList(
+            // WINDOW
             MenuSlotAction.OPEN_ON_PHYSICAL,
             MenuSlotAction.BACK_APP,
-            MenuSlotAction.WORKSPACE_FULLSCREEN,
             MenuSlotAction.WORKSPACE_MODE,
+            MenuSlotAction.SPLIT_OR_LAYOUT,
+            MenuSlotAction.NEW_WINDOW,
+            // TOGGLE
+            MenuSlotAction.WORKSPACE_FULLSCREEN,
             MenuSlotAction.RAIL_ACTIVITY,
             MenuSlotAction.DOCK_VISIBLE,
             MenuSlotAction.POWER_OVERLAY,
             MenuSlotAction.KEEP_SCREEN_ON,
-            MenuSlotAction.SPLIT_OR_LAYOUT,
-            MenuSlotAction.NEW_WINDOW,
+            // PANEL
             MenuSlotAction.APP_COMBINATIONS,
             MenuSlotAction.APPEARANCE,
             MenuSlotAction.DOCK_SETTINGS,
             MenuSlotAction.SHORTCUTS,
+            // LAYOUT
             MenuSlotAction.EMPTY));
 
     private StageMenuCustomization() {}

@@ -35,16 +35,24 @@ final class DockFolderEditor {
     }
 
     void create(String seed, Runnable saved) {
+        create(seed, saved, null);
+    }
+
+    void create(String seed, Runnable saved, Runnable cancelled) {
         if (seed != null && options.get().dockLocation(seed) == null
                 && options.get().dockAppCount() >= WorkspaceOptions.MAX_DOCK_APPS) {
             limitReached();
             return;
         }
         List<String> initial = seed == null ? Collections.emptyList() : Collections.singletonList(seed);
-        pick(initial, selection -> name(null, selection, saved));
+        pick(initial, selection -> name(null, selection, saved, cancelled), cancelled);
     }
 
     void edit(String id, Runnable saved) {
+        edit(id, saved, null);
+    }
+
+    void edit(String id, Runnable saved, Runnable cancelled) {
         DockEntry folder = options.get().dockEntry(id);
         if (folder != null) pick(folder.members, selection -> {
             DockEntry current = options.get().dockEntry(id);
@@ -56,15 +64,19 @@ final class DockFolderEditor {
                     limitReached();
                 }
             }
-        });
+        }, cancelled);
     }
 
     void rename(String id, Runnable saved) {
-        DockEntry folder = options.get().dockEntry(id);
-        if (folder != null) name(folder, folder.members, saved);
+        rename(id, saved, null);
     }
 
-    private void pick(List<String> initial, Consumer<List<String>> confirmed) {
+    void rename(String id, Runnable saved, Runnable cancelled) {
+        DockEntry folder = options.get().dockEntry(id);
+        if (folder != null) name(folder, folder.members, saved, cancelled);
+    }
+
+    private void pick(List<String> initial, Consumer<List<String>> confirmed, Runnable cancelled) {
         List<String> selection = new ArrayList<>(initial);
         AppPanel.Host host = new AppPanel.Host() {
             @Override public List<AppPanel.Item> selected() {
@@ -100,13 +112,16 @@ final class DockFolderEditor {
             }
             @Override public void select(int id) {}
         };
-        show.accept(new AppPanel(activity, host, () -> confirmed.accept(new ArrayList<>(selection)))
-                .forFolder().recentApps(recent));
+        AppPanel panel = new AppPanel(activity, host, () -> confirmed.accept(new ArrayList<>(selection)))
+                .forFolder().recentApps(recent);
+        if (cancelled != null) panel.onClose(cancelled);
+        show.accept(panel);
     }
 
-    private void name(DockEntry folder, List<String> selection, Runnable saved) {
+    private void name(DockEntry folder, List<String> selection, Runnable saved, Runnable cancelled) {
         String heading = folder == null ? "新建文件夹" : "重命名文件夹";
         WorkbenchDialog dialog = new WorkbenchDialog(activity, heading, null, 400).panelSurface();
+        if (cancelled != null) dialog.backAction("底部 Dock 栏", cancelled);
         EditText input = WorkbenchUi.input(dialog.getContext(), "文件夹名称");
         input.setBackground(WorkbenchUi.field(dialog.getContext(),12));
         input.setSingleLine(true);
@@ -116,7 +131,10 @@ final class DockFolderEditor {
             input.setSelection(input.length());
         }
         dialog.body.addView(input);
-        dialog.action("取消", false, dialog::dismiss);
+        dialog.action("取消", false, () -> {
+            if (cancelled != null) dialog.runAfterDismiss(cancelled);
+            else dialog.dismiss();
+        });
         dialog.action("保存", true, () -> {
             String value = input.getText().toString().trim();
             if (value.isEmpty()) {

@@ -32,6 +32,7 @@ final class DockPreferencesPanel {
     private final Runnable onBack;
     private final String backLabel;
     private final DockCatalog catalog;
+    private int savedScrollY;
 
     DockPreferencesPanel(Activity activity, Supplier<WorkspaceOptions> options,
                          Consumer<WorkspaceOptions> update, Consumer<Dialog> show,
@@ -122,7 +123,7 @@ final class DockPreferencesPanel {
             TextView titleView = dialog.settingsRow(pinGroup,
                     entry.isFolder() ? WorkbenchIcon.Kind.FOLDER : WorkbenchIcon.Kind.APPS,
                     title, detail, badge, entry.isFolder(), true, true, true,
-                    () -> edit(entry.id));
+                    () -> { savedScrollY = dialog.scrollY(); edit(entry.id); });
             if (!entry.isFolder() && catalog != null && entry.component.equals(title)
                     && catalog.bindPendingLabel(entry.component, name -> {
                         if (dialog.isShowing()) titleView.setText(name);
@@ -132,12 +133,14 @@ final class DockPreferencesPanel {
         }
         dialog.settingsRow(pinGroup, WorkbenchIcon.Kind.FOLDER, "新建文件夹",
                 "收纳多个应用为一个入口", null, false, true, canAddMore, true,
-                () -> folders.create(null, this::display));
+                () -> { savedScrollY = dialog.scrollY(); folders.create(null, this::display, this::display); });
         if (canAddMore) {
             dialog.settingsRow(pinGroup, WorkbenchIcon.Kind.PLUS, "添加固定应用",
-                    "选择常驻 Dock 的应用", null, false, true, false, true, this::pick);
+                    "选择常驻 Dock 的应用", null, false, true, false, true,
+                    () -> { savedScrollY = dialog.scrollY(); pick(); });
         }
 
+        if (savedScrollY > 0) dialog.restoreScrollBeforeDraw(savedScrollY);
         show.accept(dialog);
     }
 
@@ -168,10 +171,10 @@ final class DockPreferencesPanel {
         if (entry.isFolder()) {
             dialog.settingsRow(group, WorkbenchIcon.Kind.APPS, "编辑文件夹应用",
                     "增删或调整此文件夹内的应用", entry.members.size() + " 项", true, true, true, true,
-                    () -> folders.edit(id, this::display));
+                    () -> folders.edit(id, this::display, this::display));
             dialog.settingsRow(group, WorkbenchIcon.Kind.RENAME, "重命名文件夹",
                     "修改文件夹显示名称", null, false, true, true, true,
-                    () -> folders.rename(id, this::display));
+                    () -> folders.rename(id, this::display, this::display));
             dialog.settingsRow(group, WorkbenchIcon.Kind.REMOVE, "解散文件夹",
                     "成员将全部回到 Dock 固定区", null, false, false, false, true,
                     () -> change(options.get().dissolveDockFolder(id)));

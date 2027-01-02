@@ -36,14 +36,16 @@ final class WindowArrangementPanel {
         Context c=dialog.getContext();LinearLayout card=WorkbenchUi.column(c);card.setMinimumHeight(WorkbenchUi.dp(c,184));card.setPadding(WorkbenchUi.dp(c,14),WorkbenchUi.dp(c,14),WorkbenchUi.dp(c,14),WorkbenchUi.dp(c,14));
         card.setBackground(WorkbenchUi.option(c,selected,18));
         card.setSelected(selected);card.setFocusable(true);card.setContentDescription(label+"，"+(selected?"当前模式":"点按切换")+"。 "+description);card.setTooltipText(description);
+        int titleColor=selected?WorkbenchTokens.ON_ACCENT:WorkbenchUi.INK;
+        int detailColor=selected?WorkbenchTokens.ON_ACCENT_SUB:WorkbenchUi.MUTED;
         LinearLayout heading=new LinearLayout(c);heading.setGravity(Gravity.CENTER_VERTICAL);
-        TextView title=WorkbenchUi.text(c,label,17,WorkbenchUi.INK);title.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));heading.addView(title,new LinearLayout.LayoutParams(0,-2,1));
-        TextView state=WorkbenchUi.text(c,selected?"当前":"切换",12,selected?WorkbenchUi.INK:WorkbenchUi.MUTED);state.setGravity(Gravity.CENTER);state.setPadding(WorkbenchUi.dp(c,8),WorkbenchUi.dp(c,4),WorkbenchUi.dp(c,8),WorkbenchUi.dp(c,4));
-        if(selected)state.setBackground(WorkbenchUi.shape(c,0x38ffffff,10));heading.addView(state);
+        TextView title=WorkbenchUi.text(c,label,17,titleColor);title.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));heading.addView(title,new LinearLayout.LayoutParams(0,-2,1));
+        TextView state=WorkbenchUi.text(c,selected?"当前":"切换",12,selected?WorkbenchTokens.ON_ACCENT:WorkbenchUi.MUTED);state.setGravity(Gravity.CENTER);state.setPadding(WorkbenchUi.dp(c,8),WorkbenchUi.dp(c,4),WorkbenchUi.dp(c,8),WorkbenchUi.dp(c,4));
+        if(selected)state.setBackground(WorkbenchUi.shape(c,0x1812151c,10));heading.addView(state);
         card.addView(heading);
         ImageView preview=new ImageView(c);preview.setImageDrawable(new WindowArrangementPreview(freeform));preview.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         LinearLayout.LayoutParams previewParams=new LinearLayout.LayoutParams(-1,WorkbenchUi.dp(c,64));previewParams.topMargin=WorkbenchUi.dp(c,12);previewParams.bottomMargin=WorkbenchUi.dp(c,12);card.addView(preview,previewParams);
-        TextView detail=WorkbenchUi.text(c,description,12,WorkbenchUi.MUTED);detail.setMaxLines(3);detail.setLineSpacing(0,1.12f);card.addView(detail);
+        TextView detail=WorkbenchUi.text(c,description,12,detailColor);detail.setMaxLines(3);detail.setLineSpacing(0,1.12f);card.addView(detail);
         if(!selected)card.setOnClickListener(v->dialog.runAfterDismiss(select));return card;
     }
 }

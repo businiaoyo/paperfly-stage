@@ -95,20 +95,25 @@ final class WindowDpiSection {
     }
 
     static void addToGroupCard(LinearLayout container, Context c, BooleanSupplier valid, DpiControl control) {
-        container.setPadding(dp(c, 10), dp(c, 10), dp(c, 10), dp(c, 10));
+        addToGroupCard(container, c, valid, control, true, null);
+    }
+
+    static void addToGroupCard(LinearLayout container, Context c, BooleanSupplier valid, DpiControl control,
+                               boolean padded, Runnable onChanged) {
+        if (padded) container.setPadding(dp(c, 10), dp(c, 10), dp(c, 10), dp(c, 10));
         LinearLayout header = new LinearLayout(c);
         header.setGravity(Gravity.CENTER_VERTICAL);
         header.setPadding(dp(c, 2), 0, dp(c, 2), 0);
-        TextView title = WorkbenchUi.text(c, "DPI", 13, WorkbenchUi.INK);
+        TextView title = WorkbenchUi.text(c, "显示密度", 12, WorkbenchTokens.TERTIARY);
         title.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         header.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
 
-        TextView badge = WorkbenchUi.text(c, "", 12, WorkbenchUi.INK);
+        TextView badge = WorkbenchUi.text(c, "", 12, WorkbenchTokens.SECONDARY);
         badge.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
-        badge.setPadding(dp(c, 9), dp(c, 3), dp(c, 9), dp(c, 3));
+        badge.setPadding(dp(c, 8), dp(c, 2), dp(c, 8), dp(c, 2));
         header.addView(badge, new LinearLayout.LayoutParams(-2, -2));
         container.addView(header, new LinearLayout.LayoutParams(-1, -2));
-        WorkbenchUi.space(container, 6);
+        WorkbenchUi.space(container, 5);
 
         String[] tierLabels = {"默认", "较小", "较大", "自定义"};
         String[] tierDescs = {"默认 DPI", "较小 DPI", "较大 DPI", "自定义 DPI"};
@@ -127,7 +132,9 @@ final class WindowDpiSection {
         for (int i = 0; i < tierLabels.length; i++) {
             TextView cell = dpiPresetCell(c, tierLabels[i], tierDescs[i]);
             tierCells[i] = cell;
-            tierStrip.addView(cell, new LinearLayout.LayoutParams(0, -2, 1));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -2, 1);
+            if (i > 0) lp.setMarginStart(dp(c, 2));
+            tierStrip.addView(cell, lp);
         }
         container.addView(tierStrip, new LinearLayout.LayoutParams(-1, -2));
 
@@ -141,10 +148,11 @@ final class WindowDpiSection {
         SeekBar slider = new SeekBar(c);
         slider.setMax(dpiMaxProgress());
         slider.setProgress(dpiProgress(initialDpi));
-        slider.setProgressTintList(ColorStateList.valueOf(WorkbenchUi.ACCENT));
+        slider.setProgressTintList(ColorStateList.valueOf(WorkbenchTokens.ACCENT));
         slider.setThumbTintList(ColorStateList.valueOf(0xffffffff));
-        slider.setProgressBackgroundTintList(ColorStateList.valueOf(0x30ffffff));
+        slider.setProgressBackgroundTintList(ColorStateList.valueOf(0x26ffffff));
         slider.setContentDescription("调整DPI");
+        HostPointerIcons.setHand(slider);
         LinearLayout.LayoutParams sliderLp = new LinearLayout.LayoutParams(0, dp(c, 36), 1);
         sliderLp.setMargins(dp(c, 2), 0, dp(c, 2), 0);
         tuner.addView(slider, sliderLp);
@@ -167,8 +175,8 @@ final class WindowDpiSection {
             int overrideKey = activeOverride ? 1 : 0;
             if (lastOverride[0] != overrideKey) {
                 lastOverride[0] = overrideKey;
-                badge.setTextColor(activeOverride ? WorkbenchUi.ON_ACCENT : WorkbenchUi.MUTED_READABLE);
-                badge.setBackground(WorkbenchUi.shape(c, activeOverride ? WorkbenchUi.ACCENT : WorkbenchUi.TILE, 99));
+                badge.setTextColor(activeOverride ? WorkbenchTokens.INK : WorkbenchTokens.TERTIARY);
+                badge.setBackground(activeOverride ? WorkbenchUi.shape(c, WorkbenchTokens.ACTIVE_TILE, 999) : null);
             }
 
             int selectedIndex;
@@ -188,11 +196,10 @@ final class WindowDpiSection {
                 for (int i = 0; i < tierCells.length; i++) {
                     boolean selected = i == selectedIndex;
                     tierCells[i].setSelected(selected);
-                    tierCells[i].setTextColor(selected ? WorkbenchUi.ON_ACCENT : WorkbenchUi.INK);
-                    tierCells[i].setBackground(WorkbenchUi.touch(c, selected ? WorkbenchUi.ACCENT : 0, 9));
+                    tierCells[i].setTextColor(selected ? WorkbenchTokens.ON_ACCENT : WorkbenchTokens.SECONDARY);
+                    tierCells[i].setBackground(WorkbenchUi.segment(c, selected, 9));
                 }
             }
-
         };
 
         Consumer<ExternalDisplayPolicy.AppScalePreset> pickPreset = preset -> {
@@ -200,6 +207,7 @@ final class WindowDpiSection {
             control.commitPreset(preset);
             customExpanded[0] = false;
             syncUi.run();
+            if (onChanged != null) onChanged.run();
         };
         tierCells[0].setOnClickListener(v -> pickPreset.accept(ExternalDisplayPolicy.AppScalePreset.AUTO));
         tierCells[1].setOnClickListener(v -> pickPreset.accept(ExternalDisplayPolicy.AppScalePreset.DESKTOP));
@@ -219,7 +227,10 @@ final class WindowDpiSection {
         };
 
         Runnable commit = () -> {
-            if (valid.getAsBoolean()) control.commitCustom(draftDpi[0]);
+            if (valid.getAsBoolean()) {
+                control.commitCustom(draftDpi[0]);
+                if (onChanged != null) onChanged.run();
+            }
         };
         slider.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override public void onProgressChanged(SeekBar bar, int progress, boolean fromUser) {
@@ -236,23 +247,26 @@ final class WindowDpiSection {
     }
 
     private static TextView dpiPresetCell(Context c, String label, String description) {
-        TextView cell = WorkbenchUi.text(c, label, 12, WorkbenchUi.INK);
+        TextView cell = WorkbenchUi.text(c, label, 12, WorkbenchTokens.SECONDARY);
+        cell.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         cell.setGravity(Gravity.CENTER);
         cell.setSingleLine(true);
         cell.setMinHeight(dp(c, 34));
-        cell.setPadding(dp(c, 2), dp(c, 7), dp(c, 2), dp(c, 7));
+        cell.setPadding(dp(c, 2), dp(c, 6), dp(c, 2), dp(c, 6));
         cell.setFocusable(true);
         cell.setContentDescription(description);
+        HostPointerIcons.setHand(cell);
         return cell;
     }
 
     private static TextView dpiStepButton(Context c, String symbol, String description) {
-        TextView button = WorkbenchUi.text(c, symbol, 16, WorkbenchUi.INK);
+        TextView button = WorkbenchUi.text(c, symbol, 16, WorkbenchTokens.INK);
         button.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         button.setGravity(Gravity.CENTER);
         button.setFocusable(true);
         button.setContentDescription(description);
-        button.setBackground(WorkbenchUi.touch(c, WorkbenchUi.TILE, 10));
+        button.setBackground(WorkbenchUi.touch(c, WorkbenchTokens.ELEVATED, 10));
+        HostPointerIcons.setHand(button);
         return button;
     }
 }

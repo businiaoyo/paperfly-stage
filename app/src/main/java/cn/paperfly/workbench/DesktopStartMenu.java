@@ -5,8 +5,10 @@ import cn.paperfly.workbench.AppPickerLayout.Row;
 import cn.paperfly.workbench.model.AppPickerPreferences;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Set;
 
 /** Shares the picker's filtered catalog, recycled tiles and profile-aware selection. */
 final class DesktopStartMenu {
@@ -14,10 +16,29 @@ final class DesktopStartMenu {
 
     static AppPickerLayout.Plan<Entry> plan(List<Entry> filtered, List<AppPanel.Item> running,
                                             List<String> recent, boolean showFrequent) {
+        return plan(filtered, running, recent, showFrequent, false);
+    }
+
+    static AppPickerLayout.Plan<Entry> plan(List<Entry> filtered, List<AppPanel.Item> running,
+                                            List<String> recent, boolean showFrequent, boolean runningOnly) {
         List<Row<Entry>> rows = new ArrayList<>();
-        if (showFrequent && !filtered.isEmpty()) {
+        List<Entry> source = filtered;
+        if (runningOnly) {
+            Set<String> activePackages = new HashSet<>();
+            for (AppPanel.Item item : running) {
+                activePackages.add(AppPickerPreferences.userPackageOf(item.key));
+            }
+            List<Entry> onlyRunning = new ArrayList<>();
+            for (Entry entry : filtered) {
+                if (activePackages.contains(entry.userId + ":" + entry.packageName)) {
+                    onlyRunning.add(entry);
+                }
+            }
+            source = onlyRunning;
+        }
+        if (showFrequent && !runningOnly && !source.isEmpty()) {
             var apps = new LinkedHashMap<String, Entry>();
-            for (Entry entry : filtered) apps.putIfAbsent(entry.userId + ":" + entry.packageName, entry);
+            for (Entry entry : source) apps.putIfAbsent(entry.userId + ":" + entry.packageName, entry);
             List<Entry> frequent = new ArrayList<>(4);
             for (AppPanel.Item item : running) {
                 Entry app = apps.remove(AppPickerPreferences.userPackageOf(item.key));
@@ -34,9 +55,13 @@ final class DesktopStartMenu {
                 rows.add(Row.grid("", false, frequent));
             }
         }
-        if (showFrequent && !filtered.isEmpty()) rows.add(Row.header("全部应用"));
-        for (int i = 0; i < filtered.size(); i += 4)
-            rows.add(Row.grid("", false, new ArrayList<>(filtered.subList(i, Math.min(i + 4, filtered.size())))));
+        if (showFrequent && !filtered.isEmpty()) {
+            rows.add(Row.header(runningOnly ? "运行中应用" : "全部应用"));
+        } else if (!showFrequent && (!source.isEmpty() || (runningOnly && !filtered.isEmpty()))) {
+            rows.add(Row.header("搜索结果 · " + source.size()));
+        }
+        for (int i = 0; i < source.size(); i += 4)
+            rows.add(Row.grid("", false, new ArrayList<>(source.subList(i, Math.min(i + 4, source.size())))));
         return new AppPickerLayout.Plan<>(rows, Collections.emptyMap(), false);
     }
 

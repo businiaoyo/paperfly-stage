@@ -30,11 +30,9 @@ final class CapsuleSwitcher extends FrameLayout {
         if (labels.length < 2 || labels.length != icons.length || initial < 0 || initial >= labels.length)
             throw new IllegalArgumentException("Invalid capsule tabs");
         selected = initial;
-        int inset = dp(c, 4);
+        int inset = dp(c, 3);
         setPadding(inset, inset, inset, inset);
-        var track = WorkbenchUi.shape(c, WorkbenchTokens.TRACK, WorkbenchTokens.CAPSULE);
-        track.setStroke(1, WorkbenchTokens.TRACK_RIM);
-        setBackground(track);
+        setBackground(WorkbenchUi.shape(c, WorkbenchTokens.TRACK, WorkbenchTokens.CAPSULE));
         tabs = new LinearLayout(c);
         tabs.setBaselineAligned(false);
         addView(tabs, new LayoutParams(-1, -2));
@@ -51,7 +49,7 @@ final class CapsuleSwitcher extends FrameLayout {
         addView(thumb, new LayoutParams(0, 0, Gravity.LEFT));
         for (int i = 0; i < labels.length; i++) {
             int index = i;
-            LinearLayout tab = label(c, labels[i], icons[i], WorkbenchUi.MUTED);
+            LinearLayout tab = label(c, labels[i], icons[i], WorkbenchTokens.SECONDARY);
             tab.setFocusable(true);
             tab.setSelected(i == initial);
             tab.setContentDescription(labels[i]);
@@ -70,14 +68,14 @@ final class CapsuleSwitcher extends FrameLayout {
 
     private static LinearLayout label(Context c, String text, WorkbenchIcon.Kind kind, int ink) {
         LinearLayout row = new LinearLayout(c);
-        row.setMinimumHeight(dp(c, 36));
+        row.setMinimumHeight(dp(c, 34));
         row.setGravity(Gravity.CENTER);
-        row.addView(WorkbenchUi.icon(c, kind, ink), new LinearLayout.LayoutParams(dp(c, 16), dp(c, 16)));
+        row.addView(WorkbenchUi.icon(c, kind, ink), new LinearLayout.LayoutParams(dp(c, 15), dp(c, 15)));
         TextView label = WorkbenchUi.text(c, text, 13, ink);
         label.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         label.setMaxLines(1);
         label.setEllipsize(TextUtils.TruncateAt.END);
-        label.setPaddingRelative(dp(c, 5), 0, 0, 0);
+        label.setPaddingRelative(dp(c, 6), 0, 0, 0);
         label.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
         row.addView(label, new LinearLayout.LayoutParams(-2, -2));
         return row;

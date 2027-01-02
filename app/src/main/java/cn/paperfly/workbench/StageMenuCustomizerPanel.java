@@ -128,7 +128,7 @@ final class StageMenuCustomizerPanel {
         dialog.body.addView(slotPreviewBox, previewLp);
         dialog.body.addView(listBox, listLp);
 
-        dialog.action("恢复本页默认", false, () -> {
+        dialog.headingActionLive("恢复默认", "恢复本页默认", () -> {
             MenuSlots updated;
             if (tabIndex[0] == 0) updated = state[0].resetStageHeroes();
             else if (tabIndex[0] == 1) updated = state[0].resetParallelHeroes();
@@ -181,8 +181,8 @@ final class StageMenuCustomizerPanel {
                                          boolean selected, Runnable onClick) {
         LinearLayout card = WorkbenchUi.column(c);
         card.setPadding(WorkbenchUi.dp(c, 11), WorkbenchUi.dp(c, 9), WorkbenchUi.dp(c, 11), WorkbenchUi.dp(c, 9));
-        int kickerColor = selected ? WorkbenchUi.INK : WorkbenchUi.MUTED;
-        int fg = WorkbenchUi.INK;
+        int kickerColor = selected ? WorkbenchTokens.ON_ACCENT_SUB : WorkbenchUi.MUTED;
+        int fg = selected ? WorkbenchTokens.ON_ACCENT : WorkbenchUi.INK;
         card.setBackground(WorkbenchUi.option(c, selected, 13));
         card.setFocusable(true);
         card.setSelected(selected);
@@ -232,10 +232,8 @@ final class StageMenuCustomizerPanel {
                 detail = "已在" + candidate.siblingLabel + "（点此互换）· " + detail;
             }
             WorkbenchIcon.Kind icon = candidate.selected ? WorkbenchIcon.Kind.CHECK : iconForAction(candidate.action);
-            LinearLayout row = WorkbenchUi.row(c, icon, title, detail, false, false);
-            if (candidate.selected) {
-                row.setBackground(WorkbenchUi.option(c, true, 14));
-            }
+            LinearLayout row = WorkbenchUi.row(c, icon, title, detail, false, false, candidate.selected);
+            row.setSelected(candidate.selected);
             row.setOnClickListener(v -> onPick.accept(candidate.action));
             targetBox.addView(row);
         }

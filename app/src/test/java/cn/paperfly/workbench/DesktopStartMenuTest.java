@@ -30,10 +30,36 @@ public class DesktopStartMenuTest {
         for (String query : List.of("时钟", "shizhong", "SZ")) {
             List<Entry> filtered = all.stream().filter(e -> AppSearchIndex.matches(e.searchKey, query)).toList();
             var rows = DesktopStartMenu.plan(filtered, List.of(running), List.of(files.component), false).rows;
-            assertEquals(1, rows.size());
-            assertEquals(List.of(clock, clone), rows.get(0).items);
+            assertEquals(2, rows.size());
+            assertEquals("搜索结果 · 2", rows.get(0).label);
+            assertEquals(List.of(clock, clone), rows.get(1).items);
         }
         assertTrue(DesktopStartMenu.plan(List.of(), List.of(running), List.of(clock.component), false).rows.isEmpty());
+    }
+
+    @Test public void runningFilterKeepsOnlyActiveProfileAppsAndRetainsHeaderWhenEmpty() {
+        var activeRows = DesktopStartMenu.plan(all, List.of(running), List.of(files.component), true, true).rows;
+        assertEquals(2, activeRows.size());
+        assertEquals("运行中应用", activeRows.get(0).label);
+        assertEquals(List.of(clone), activeRows.get(1).items);
+
+        var emptyRows = DesktopStartMenu.plan(all, List.of(), List.of(files.component), true, true).rows;
+        assertEquals(1, emptyRows.size());
+        assertEquals("运行中应用", emptyRows.get(0).label);
+
+        assertTrue(DesktopStartMenu.plan(List.of(), List.of(), List.of(), true, true).rows.isEmpty());
+
+        // Search while "running only" is active keeps filter header when installed apps match.
+        var runningSearchHit = DesktopStartMenu.plan(List.of(clock, clone), List.of(running), List.of(), false, true).rows;
+        assertEquals(2, runningSearchHit.size());
+        assertEquals("搜索结果 · 1", runningSearchHit.get(0).label);
+        assertEquals(List.of(clone), runningSearchHit.get(1).items);
+
+        var runningSearchMiss = DesktopStartMenu.plan(List.of(files), List.of(running), List.of(), false, true).rows;
+        assertEquals(1, runningSearchMiss.size());
+        assertEquals("搜索结果 · 0", runningSearchMiss.get(0).label);
+
+        assertTrue(DesktopStartMenu.plan(List.of(), List.of(running), List.of(), false, true).rows.isEmpty());
     }
 
     @Test public void selectingExistingWindowDoesNotAddAndNewLaunchRetainsProfile() {

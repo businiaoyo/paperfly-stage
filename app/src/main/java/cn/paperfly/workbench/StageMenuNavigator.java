@@ -20,6 +20,8 @@ final class StageMenuNavigator {
 
     void parent(Parent route) { parent = route; }
     void inline(Runnable action) { inline = action; }
+    boolean hasParent() { return parent != null; }
+    String parentTitle() { return parent == null ? null : parent.title(); }
 
     boolean back(Consumer<Runnable> afterDismiss) {
         if (inline != null) {

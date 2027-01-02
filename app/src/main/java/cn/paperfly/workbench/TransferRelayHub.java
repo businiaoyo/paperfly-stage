@@ -10,14 +10,24 @@ import cn.paperfly.workbench.model.TransferPayload;
 final class TransferRelayHub {
     interface Listener {
         TransferImport cache();
+        default boolean acceptsRelayedShare() { return true; }
         void onRelayedPayload(TransferPayload payload, Bitmap preview);
     }
 
-    private static final Handler MAIN = new Handler(Looper.getMainLooper());
+    private static volatile Handler mainHandler;
     private static Listener listener;
     private static long generation;
 
     private TransferRelayHub() {}
+
+    private static Handler main() {
+        Handler h = mainHandler;
+        if (h == null) {
+            h = new Handler(Looper.getMainLooper());
+            mainHandler = h;
+        }
+        return h;
+    }
 
     static void attach(Listener target) {
         generation++;
@@ -47,11 +57,15 @@ final class TransferRelayHub {
         return current(ticket) ? listener.cache() : null;
     }
 
+    static boolean acceptsShare(long ticket) {
+        return current(ticket) && listener.acceptsRelayedShare();
+    }
+
     static void publish(long ticket, TransferPayload payload, Bitmap preview) {
         if (payload == null || payload.isEmpty()) return;
         TransferImport source = cache(ticket);
         if (source == null) return;
-        MAIN.post(() -> {
+        main().post(() -> {
             if (!current(ticket)) {
                 source.discard(payload.uris);
                 return;
