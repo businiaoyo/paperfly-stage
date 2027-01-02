@@ -107,10 +107,16 @@ final class StageModeControls {
     }
 
     static void tool(LinearLayout row, String label, Kind kind, boolean compactHorizontal, Runnable click) {
+        tool(row, label, kind, compactHorizontal, false, click);
+    }
+
+    static void tool(LinearLayout row, String label, Kind kind, boolean compactHorizontal,
+                     boolean emphasized, Runnable click) {
         Context c = row.getContext();
+        int fg = emphasized ? WorkbenchTokens.INK : WorkbenchTokens.SECONDARY;
         if (compactHorizontal) {
-            final ImageView iv = kind == null ? null : WorkbenchUi.icon(c, kind, WorkbenchTokens.SECONDARY);
-            final TextView tv = WorkbenchUi.text(c, label, 12, WorkbenchTokens.SECONDARY);
+            final ImageView iv = kind == null ? null : WorkbenchUi.icon(c, kind, fg);
+            final TextView tv = WorkbenchUi.text(c, label, 12, fg);
             tv.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
             tv.setSingleLine();
             tv.setEllipsize(TextUtils.TruncateAt.END);
@@ -131,9 +137,11 @@ final class StageModeControls {
             };
             tile.setOrientation(LinearLayout.HORIZONTAL);
             tile.setGravity(Gravity.CENTER);
-            tile.setMinimumHeight(dp(c, 48));
-            tile.setPadding(dp(c, 6), dp(c, 8), dp(c, 6), dp(c, 8));
-            tile.setBackground(WorkbenchUi.touch(c, WorkbenchTokens.GROUP, 13));
+            tile.setMinimumHeight(dp(c, 46));
+            tile.setPadding(dp(c, 6), dp(c, 7), dp(c, 6), dp(c, 7));
+            tile.setBackground(emphasized
+                    ? WorkbenchUi.touchBorder(c, WorkbenchTokens.ACTIVE_TILE, WorkbenchTokens.RIM, 13)
+                    : WorkbenchUi.touch(c, WorkbenchTokens.GROUP, 13));
             tile.setFocusable(true);
             tile.setContentDescription(label);
             HostPointerIcons.setHand(tile);
@@ -147,22 +155,24 @@ final class StageModeControls {
             cell(row, tile, 6);
             return;
         }
-        TextView tile = WorkbenchUi.text(c, label, 12, WorkbenchTokens.SECONDARY);
+        TextView tile = WorkbenchUi.text(c, label, 12, fg);
         tile.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         tile.setGravity(Gravity.CENTER);
         tile.setSingleLine();
         tile.setEllipsize(TextUtils.TruncateAt.END);
-        tile.setMinimumHeight(dp(c, 56));
-        tile.setPadding(dp(c, 6), dp(c, 10), dp(c, 6), dp(c, 10));
-        tile.setBackground(WorkbenchUi.touch(c, WorkbenchTokens.GROUP, 15));
+        tile.setMinimumHeight(dp(c, 52));
+        tile.setPadding(dp(c, 6), dp(c, 8), dp(c, 6), dp(c, 8));
+        tile.setBackground(emphasized
+                ? WorkbenchUi.touchBorder(c, WorkbenchTokens.ACTIVE_TILE, WorkbenchTokens.RIM, 14)
+                : WorkbenchUi.touch(c, WorkbenchTokens.GROUP, 14));
         tile.setFocusable(true);
         HostPointerIcons.setHand(tile);
         tile.setOnClickListener(ignored -> click.run());
         if (kind != null) {
-            Drawable icon = new WorkbenchIcon(kind, WorkbenchTokens.SECONDARY);
-            icon.setBounds(0, 0, dp(c, 17), dp(c, 17));
+            Drawable icon = new WorkbenchIcon(kind, fg);
+            icon.setBounds(0, 0, dp(c, 16), dp(c, 16));
             tile.setCompoundDrawablesRelative(null, icon, null, null);
-            tile.setCompoundDrawablePadding(dp(c, 6));
+            tile.setCompoundDrawablePadding(dp(c, 5));
         }
         cell(row, tile, 6);
     }
@@ -221,8 +231,8 @@ final class StageModeControls {
         key.setSelected(checked);
         key.setAlpha(enabled ? 1 : .44f);
         key.setBackground(WorkbenchUi.touch(key.getContext(),
-                checked ? WorkbenchTokens.ACTIVE_TILE : WorkbenchTokens.ELEVATED, 12));
-        int color = checked ? WorkbenchTokens.INK : WorkbenchTokens.SECONDARY;
+                checked ? WorkbenchTokens.ACCENT : WorkbenchTokens.ELEVATED, 12));
+        int color = checked ? WorkbenchTokens.ON_ACCENT : WorkbenchTokens.SECONDARY;
         for (int i = 0; i < key.getChildCount(); i++) {
             View child = key.getChildAt(i);
             if (child instanceof ImageView iv && icon != null) {
@@ -401,7 +411,7 @@ final class StageModeControls {
         key.setContentDescription(label);
         key.setBackground(WorkbenchUi.segment(c, selected, 10));
         HostPointerIcons.setHand(key, enabled);
-        int initColor = selected ? WorkbenchTokens.INK : WorkbenchTokens.SECONDARY;
+        int initColor = selected ? WorkbenchTokens.ON_ACCENT : WorkbenchTokens.SECONDARY;
         if (kind != null) {
             ImageView iv = WorkbenchUi.icon(c, kind, initColor);
             LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(dp(c, 15), dp(c, 15));
@@ -424,7 +434,7 @@ final class StageModeControls {
                 child.setSelected(active);
                 child.setBackground(WorkbenchUi.segment(c, active, 10));
                 if (child instanceof LinearLayout box) {
-                    int color = active ? WorkbenchTokens.INK : WorkbenchTokens.SECONDARY;
+                    int color = active ? WorkbenchTokens.ON_ACCENT : WorkbenchTokens.SECONDARY;
                     Kind k = box.getTag() instanceof Kind tagKind ? tagKind : null;
                     for (int j = 0; j < box.getChildCount(); j++) {
                         View inner = box.getChildAt(j);

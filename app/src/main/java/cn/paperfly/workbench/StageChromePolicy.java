@@ -44,7 +44,22 @@ final class StageChromePolicy {
         WorkspaceMode resolved = WorkspaceModeSpec.resolveAvailable(mode);
         if (resolved == WorkspaceMode.PC_DESKTOP) return GlobalControl.NONE;
         if (resolved == WorkspaceMode.ONE_STEP) return GlobalControl.ONE_STEP_HEADER;
-        return resolved == WorkspaceMode.STAGE ? GlobalControl.STAGE_BAR : GlobalControl.FLOATING_HUB;
+        if (resolved == WorkspaceMode.STAGE) {
+            FloatingHubConfig.Placement p = placement == null ? FloatingHubConfig.Placement.AUTO : placement;
+            if (p == FloatingHubConfig.Placement.FREE_EDGE || railHidden) {
+                return GlobalControl.FLOATING_HUB;
+            }
+            if (p.isCorner()) {
+                FloatingHubConfig.Placement barCorner = railRight
+                        ? FloatingHubConfig.Placement.TOP_RIGHT
+                        : FloatingHubConfig.Placement.TOP_LEFT;
+                if (horizontalRail || p != barCorner) {
+                    return GlobalControl.FLOATING_HUB;
+                }
+            }
+            return GlobalControl.STAGE_BAR;
+        }
+        return GlobalControl.FLOATING_HUB;
     }
 
     static float handleFraction(float value) {
@@ -65,6 +80,9 @@ final class StageChromePolicy {
         }
         if (ctrl == GlobalControl.NONE) {
             return "桌面任务栏";
+        }
+        if (cfg.placement.isCorner()) {
+            return cfg.placement.label;
         }
         return (cfg.effectiveDockedRight() ? "右侧边缘" : "左侧边缘") + " · 长按可拖动";
     }

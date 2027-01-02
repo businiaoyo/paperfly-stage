@@ -611,22 +611,30 @@ public final class StageChromePolicyTest {
         assertEquals(16f, detachedSlot.railTop(), 0.01f);
         assertEquals(1600f - 16f, detachedSlot.railBottom(), 0.01f);
 
-        // Live summary strings match active host geometry.
+        // Live summary strings match active host geometry and custom placements.
         FloatingHubConfig free = FloatingHubConfig.DEFAULT.withPlacementAndPosition(
                 FloatingHubConfig.Placement.FREE_EDGE, true, .5f);
-        assertEquals("横栏左端", StageChromePolicy.livePlacementSummary(
+        assertEquals("右侧边缘 · 长按可拖动", StageChromePolicy.livePlacementSummary(
                 WorkspaceMode.STAGE, true, false, false, free));
+        assertEquals("横栏左端", StageChromePolicy.livePlacementSummary(
+                WorkspaceMode.STAGE, true, false, false, FloatingHubConfig.DEFAULT));
         assertEquals("怀旧服顶栏", StageChromePolicy.livePlacementSummary(
                 WorkspaceMode.ONE_STEP, false, false, false, free));
         assertEquals("桌面任务栏", StageChromePolicy.livePlacementSummary(
                 WorkspaceMode.PC_DESKTOP, false, false, false, free));
         assertEquals("左侧栏顶部", StageChromePolicy.livePlacementSummary(
                 WorkspaceMode.STAGE, false, false, false,
+                FloatingHubConfig.DEFAULT.withPlacement(FloatingHubConfig.Placement.TOP_LEFT)));
+        assertEquals("左下角", StageChromePolicy.livePlacementSummary(
+                WorkspaceMode.STAGE, false, false, false,
                 FloatingHubConfig.DEFAULT.withPlacement(FloatingHubConfig.Placement.BOTTOM_LEFT)));
-        assertEquals("左侧栏顶部", StageChromePolicy.livePlacementSummary(
+        assertEquals("右下角", StageChromePolicy.livePlacementSummary(
                 WorkspaceMode.STAGE, false, false, false,
                 FloatingHubConfig.DEFAULT.withPlacement(FloatingHubConfig.Placement.BOTTOM_RIGHT)));
         assertEquals("右侧栏顶部", StageChromePolicy.livePlacementSummary(
+                WorkspaceMode.STAGE, false, false, true,
+                FloatingHubConfig.DEFAULT.withPlacement(FloatingHubConfig.Placement.TOP_RIGHT)));
+        assertEquals("右下角", StageChromePolicy.livePlacementSummary(
                 WorkspaceMode.STAGE, false, false, true,
                 FloatingHubConfig.DEFAULT.withPlacement(FloatingHubConfig.Placement.BOTTOM_RIGHT)));
     }
@@ -731,6 +739,45 @@ public final class StageChromePolicyTest {
                     }
                 }
             }
+        }
+    }
+
+    @Test
+    public void stageCornerPlacementUsesBarOnlyWhenBarMatchesExactCorner() {
+        // Left vertical rail: only AUTO and TOP_LEFT match the embedded bar at top-left.
+        assertEquals(StageChromePolicy.GlobalControl.STAGE_BAR, StageChromePolicy.globalControl(
+                WorkspaceMode.STAGE, false, false, false, false, FloatingHubConfig.Placement.AUTO, true));
+        assertEquals(StageChromePolicy.GlobalControl.STAGE_BAR, StageChromePolicy.globalControl(
+                WorkspaceMode.STAGE, false, false, false, false, FloatingHubConfig.Placement.TOP_LEFT, true));
+        assertEquals(StageChromePolicy.GlobalControl.FLOATING_HUB, StageChromePolicy.globalControl(
+                WorkspaceMode.STAGE, false, false, false, false, FloatingHubConfig.Placement.BOTTOM_LEFT, true));
+        assertEquals(StageChromePolicy.GlobalControl.FLOATING_HUB, StageChromePolicy.globalControl(
+                WorkspaceMode.STAGE, false, false, false, false, FloatingHubConfig.Placement.TOP_RIGHT, true));
+        assertEquals(StageChromePolicy.GlobalControl.FLOATING_HUB, StageChromePolicy.globalControl(
+                WorkspaceMode.STAGE, false, false, false, false, FloatingHubConfig.Placement.BOTTOM_RIGHT, true));
+        assertEquals(StageChromePolicy.GlobalControl.FLOATING_HUB, StageChromePolicy.globalControl(
+                WorkspaceMode.STAGE, false, false, false, false, FloatingHubConfig.Placement.FREE_EDGE, true));
+
+        // Right vertical rail: only AUTO and TOP_RIGHT match the embedded bar at top-right.
+        assertEquals(StageChromePolicy.GlobalControl.STAGE_BAR, StageChromePolicy.globalControl(
+                WorkspaceMode.STAGE, false, false, false, true, FloatingHubConfig.Placement.AUTO, true));
+        assertEquals(StageChromePolicy.GlobalControl.STAGE_BAR, StageChromePolicy.globalControl(
+                WorkspaceMode.STAGE, false, false, false, true, FloatingHubConfig.Placement.TOP_RIGHT, true));
+        assertEquals(StageChromePolicy.GlobalControl.FLOATING_HUB, StageChromePolicy.globalControl(
+                WorkspaceMode.STAGE, false, false, false, true, FloatingHubConfig.Placement.BOTTOM_RIGHT, true));
+        assertEquals(StageChromePolicy.GlobalControl.FLOATING_HUB, StageChromePolicy.globalControl(
+                WorkspaceMode.STAGE, false, false, false, true, FloatingHubConfig.Placement.TOP_LEFT, true));
+        assertEquals(StageChromePolicy.GlobalControl.FLOATING_HUB, StageChromePolicy.globalControl(
+                WorkspaceMode.STAGE, false, false, false, true, FloatingHubConfig.Placement.BOTTOM_LEFT, true));
+
+        // Horizontal rail: AUTO stays in rail left end; all 4 explicit fixed corners delegate to FLOATING_HUB.
+        assertEquals(StageChromePolicy.GlobalControl.STAGE_BAR, StageChromePolicy.globalControl(
+                WorkspaceMode.STAGE, false, true, false, false, FloatingHubConfig.Placement.AUTO, true));
+        for (FloatingHubConfig.Placement corner : new FloatingHubConfig.Placement[]{
+                FloatingHubConfig.Placement.TOP_LEFT, FloatingHubConfig.Placement.TOP_RIGHT,
+                FloatingHubConfig.Placement.BOTTOM_LEFT, FloatingHubConfig.Placement.BOTTOM_RIGHT}) {
+            assertEquals(corner.name(), StageChromePolicy.GlobalControl.FLOATING_HUB,
+                    StageChromePolicy.globalControl(WorkspaceMode.STAGE, false, true, false, false, corner, true));
         }
     }
 }

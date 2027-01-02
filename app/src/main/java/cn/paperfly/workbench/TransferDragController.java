@@ -175,10 +175,11 @@ final class TransferDragController implements VirtualDisplayDragCatcher.Listener
     void onWindowTouchDown(int displayId, String windowId, String packageName,
                            float sceneX, float sceneY, int canvasX, int canvasY, MotionEvent event,
                            boolean local, boolean scrollLinked, boolean preserveSingle) {
-        touchSource.begin(deepPressConfig, local && deepPressConfig.twoFingerDrag
+        touchSource.begin(deepPressConfig, shelf.enabled(), local && deepPressConfig.twoFingerDrag
                 && event.getToolType(0) == MotionEvent.TOOL_TYPE_FINGER, scrollLinked, preserveSingle);
-        if (destroyed || (!touchSource.probeEnabled() && !touchSource.pairRequired()) || state != TransferPolicy.State.IDLE
-                || displayId <= 0 || windowId == null) {
+        if (destroyed || !shelf.enabled() || (!touchSource.probeEnabled() && !touchSource.pairRequired())
+                || state != TransferPolicy.State.IDLE || displayId <= 0 || windowId == null) {
+            cancelHoldTracking();
             return;
         }
         cancelHoldTracking();
@@ -990,7 +991,7 @@ final class TransferDragController implements VirtualDisplayDragCatcher.Listener
 
     @Override public boolean onNativeDragStarted(int displayId, String windowId, String packageName,
                                                  String primaryMime, String label) {
-        if (destroyed || state != TransferPolicy.State.IDLE) return false;
+        if (destroyed || !shelf.enabled() || state != TransferPolicy.State.IDLE) return false;
         // Android WMS broadcasts ACTION_DRAG_STARTED to catchers on ALL displays.
         // Only arm on the exact display currently holding the user's active finger touch!
         int activeTouchDisplay = adapter.activeTouchDisplayId();
@@ -1055,8 +1056,15 @@ final class TransferDragController implements VirtualDisplayDragCatcher.Listener
 
     @Override public TransferImport cache() { return cache; }
 
+    @Override public boolean acceptsRelayedShare() { return !destroyed && shelf.enabled(); }
+
     @Override public void onRelayedPayload(TransferPayload payload, Bitmap preview) {
         if (destroyed || payload == null || payload.isEmpty()) return;
+        if (!shelf.enabled()) {
+            cache.discard(payload.uris);
+            adapter.showNotice("暂存架已关闭，工作台长按拖动和分享已同步停用");
+            return;
+        }
         cancel();
         pickTarget(payload, preview);
     }
@@ -1103,7 +1111,13 @@ final class TransferDragController implements VirtualDisplayDragCatcher.Listener
     void setShelfEnabled(boolean enabled) {
         if (destroyed) return;
         shelf.setEnabled(enabled);
-        if (!enabled) overlay.hide();
+        if (!enabled) {
+            TransferRelayHub.invalidate(this);
+            cancelHoldTracking();
+            touchSource.reset();
+            overlay.hide();
+            if (!actionMenu.showingShelf()) cancel();
+        }
         notifyShelfChanged();
     }
 

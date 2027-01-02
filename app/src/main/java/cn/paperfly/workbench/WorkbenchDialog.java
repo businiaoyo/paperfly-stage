@@ -20,7 +20,12 @@ final class WorkbenchDialog extends Dialog {
     private final TextView breadcrumbView, name;
     private final ImageButton close;
     private final int preferredWidth;
+    interface FullCanvasMetricsListener {
+        void onMetrics(int usableWidthPx, int usableHeightPx, Insets pad);
+    }
     private int verticalMarginDp=16;
+    private boolean fullCanvasPage;
+    private FullCanvasMetricsListener fullCanvasMetricsListener;
     private View anchor;
     private boolean centerAnchor,centerBelowAnchor;
     private final StageMenuNavigator navigation = new StageMenuNavigator();
@@ -116,6 +121,36 @@ final class WorkbenchDialog extends Dialog {
         showParent(parent);
     }
     WorkbenchDialog panelSurface(){heading.setVisibility(View.VISIBLE);return this;}
+    /** Independent edge-to-edge full-screen page mode for "全部设置" (opaque canvas, zero peeking workbench). */
+    WorkbenchDialog fullCanvasPage(){
+        fullCanvasPage=true;
+        heading.setVisibility(View.GONE);
+        scrollView.setVisibility(View.GONE);
+        bottomScrollFade.setVisibility(View.GONE);
+        panel.setPadding(0,0,0,0);
+        panel.setClipToOutline(false);
+        panel.setBackground(new android.graphics.drawable.GradientDrawable(
+                android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{WorkbenchTokens.PAGE_BG_TOP,WorkbenchTokens.PAGE_BG_BOTTOM}));
+        Window w=getWindow();
+        if(w!=null){w.setDimAmount(0f);w.setElevation(0f);}
+        if(hostSurface!=null)hostSurface.setFullCanvas(true);
+        return this;
+    }
+    void setFullCanvasContent(View content,FullCanvasMetricsListener metricsListener){
+        fullCanvasMetricsListener=metricsListener;
+        // Attach a self-managed full-height page view (top bar + responsive nav + content pane).
+        stickyHeader.removeAllViews();
+        stickyHeader.setVisibility(View.GONE);
+        View scrollParent=(View)scrollView.getParent();
+        if(scrollParent instanceof FrameLayout frame){
+            frame.removeAllViews();
+            frame.addView(content,new FrameLayout.LayoutParams(-1,-1));
+            LinearLayout.LayoutParams lp=(LinearLayout.LayoutParams)frame.getLayoutParams();
+            lp.height=0;lp.weight=1f;
+            frame.setLayoutParams(lp);
+        }
+    }
     void headingAction(String label,String description,Runnable action){
         Button button=WorkbenchUi.button(getContext(),label,false);
         button.setContentDescription(description);
@@ -407,10 +442,10 @@ final class WorkbenchDialog extends Dialog {
         return activity instanceof StageActivity stage && stage.forwardDialogMouse(event,generic);
     }
 
-    void preferHostSurface(){if(!hasEditor(panel))hostSurface=new HostModalSurface(activity,panel,this::dismiss,this::fit);}
+    void preferHostSurface(){if(!hasEditor(panel)){hostSurface=new HostModalSurface(activity,panel,this::dismiss,this::fit);if(fullCanvasPage)hostSurface.setFullCanvas(true);}}
     void preferHostSurface(android.widget.FrameLayout targetHost){
         if(targetHost==null){preferHostSurface();return;}
-        if(!hasEditor(panel))hostSurface=new HostModalSurface(targetHost,activity.getCurrentFocus(),panel,this::dismiss,this::fit);
+        if(!hasEditor(panel)){hostSurface=new HostModalSurface(targetHost,activity.getCurrentFocus(),panel,this::dismiss,this::fit);if(fullCanvasPage)hostSurface.setFullCanvas(true);}
     }
     private static boolean hasEditor(View view){
         if(view instanceof EditText)return true;
@@ -505,10 +540,38 @@ final class WorkbenchDialog extends Dialog {
             Rect usable=hostSurface.isCustomHost()
                     ?hostSurface.available(bounds,Insets.NONE,0)
                     :hostSurface.available(bounds,safe,keyboard);
+            if(fullCanvasPage){
+                int hostW=hostSurface.hostWidth()>0?hostSurface.hostWidth():bounds.width();
+                int hostH=hostSurface.hostHeight()>0?hostSurface.hostHeight():bounds.height();
+                Insets pad=hostSurface.isCustomHost()
+                        ?Insets.NONE
+                        :Insets.of(usable.left,usable.top,Math.max(0,hostW-usable.right),Math.max(0,hostH-usable.bottom));
+                int usableW=Math.max(0,hostW-pad.left-pad.right);
+                int usableH=Math.max(0,hostH-pad.top-pad.bottom);
+                if(fullCanvasMetricsListener!=null)fullCanvasMetricsListener.onMetrics(usableW,usableH,pad);
+                panel.maxHeight=hostH;
+                panel.measure(View.MeasureSpec.makeMeasureSpec(hostW,View.MeasureSpec.EXACTLY),View.MeasureSpec.makeMeasureSpec(hostH,View.MeasureSpec.EXACTLY));
+                hostSurface.placeFullCanvas(hostW,hostH);return;
+            }
             int width=Math.max(dp(240),Math.min(dp(preferredWidth),usable.width()-dp(32)));
             panel.maxHeight=Math.max(dp(160),usable.height()-vGap*2);
             panel.measure(View.MeasureSpec.makeMeasureSpec(width,View.MeasureSpec.EXACTLY),View.MeasureSpec.makeMeasureSpec(panel.maxHeight,View.MeasureSpec.AT_MOST));
             hostSurface.place(width,panel.getMeasuredHeight(),usable,anchor,centerAnchor,centerBelowAnchor,verticalMarginDp);return;
+        }
+        if(fullCanvasPage){
+            int width=bounds.width();
+            int height=bounds.height();
+            Insets pad=Insets.of(safe.left,safe.top,safe.right,Math.max(safe.bottom,keyboard));
+            int usableW=Math.max(0,width-pad.left-pad.right);
+            int usableH=Math.max(0,height-pad.top-pad.bottom);
+            if(fullCanvasMetricsListener!=null)fullCanvasMetricsListener.onMetrics(usableW,usableH,pad);
+            panel.maxHeight=height;
+            WindowManager.LayoutParams attrs=getWindow().getAttributes();
+            if(attrs.width!=ViewGroup.LayoutParams.MATCH_PARENT||attrs.height!=ViewGroup.LayoutParams.MATCH_PARENT||attrs.gravity!=Gravity.TOP||attrs.x!=0||attrs.y!=0){
+                attrs.width=ViewGroup.LayoutParams.MATCH_PARENT;attrs.height=ViewGroup.LayoutParams.MATCH_PARENT;attrs.gravity=Gravity.TOP;attrs.x=0;attrs.y=0;
+                getWindow().setAttributes(attrs);
+            }
+            return;
         }
         int available=Math.max(dp(160),bounds.height()-safe.top-Math.max(safe.bottom,keyboard)-vGap*2);
         int width=Math.max(dp(240),Math.min(dp(preferredWidth),bounds.width()-safe.left-safe.right-dp(32)));

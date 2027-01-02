@@ -8420,10 +8420,20 @@ public final class StageActivity extends Activity {
     }
     private void applyFloatingHubConfig(FloatingHubConfig next){
         if(ending||next==null||next.equals(floatingHubConfig))return;
+        StageChromePolicy.GlobalControl before=globalControl();
         floatingHubConfig=next;
+        if(toolbar!=null)toolbar.setActions(next.verticalOrderedActions());
         if(floatingHub!=null)floatingHub.applyConfig(next);
+        StageChromePolicy.GlobalControl after=globalControl();
+        if(before!=after||after==StageChromePolicy.GlobalControl.STAGE_BAR){
+            geometry=null;
+            clampRail();
+            arrange(true);
+        }
+        updateStageControls();
         saveMenuPreferences();
         syncSystemGestureExclusion();
+        positionPowerOverlay();
     }
     private float stageBarX(int barWidth){
         if(isHorizontalRailFast())return 0f;
@@ -8728,9 +8738,36 @@ public final class StageActivity extends Activity {
             public void externalDisplay(){showExternalDisplaySettings(false,anchor,settingsParent);}
             public void dock(){dockSettings(anchor,returnToMore);}
             public void floatingHub(){showFloatingHubEditor(anchor,returnToMore);}
+            public FloatingHubConfig floatingHubConfig(){return floatingHubConfig;}
+            public void applyFloatingHubConfig(FloatingHubConfig next){StageActivity.this.applyFloatingHubConfig(next);}
+            public String liveCapsuleLocation(){return liveCapsuleLocationLabel();}
+            public boolean horizontalHub(){return windowPreferences.enabled(Option.HORIZONTAL_HUB);}
+            public void setHorizontalHub(boolean horizontal){
+                if(ending)return;
+                updateWindowPreferences(windowPreferences.with(Option.HORIZONTAL_HUB,horizontal));
+                if(floatingHub!=null)floatingHub.setHorizontal(horizontal);
+                updateStageControls();
+                syncSystemGestureExclusion();
+                positionPowerOverlay();
+            }
+            public boolean isTransferShelfEnabled(){return transferController==null||transferController.isShelfEnabled();}
+            public void setTransferShelfEnabled(boolean enabled){if(!ending&&transferController!=null)transferController.setShelfEnabled(enabled);}
+            public int transferShelfCount(){return transferController==null?0:transferController.shelfCount();}
+            public void openTransferShelf(){if(!ending&&transferController!=null)transferController.showShelf();}
+            public DeepPressDragConfig deepPressConfig(){return deepPressDragConfig;}
+            public void setDeepPressConfig(DeepPressDragConfig next){updateDeepPressConfig(next);}
             public void keepScreenOn(){showScreenOnPicker(anchor,returnToMore);}
             public void powerOverlay(){setPowerOverlayEnabled(!powerOverlayEnabled,true);}
             public void setPowerOverlay(boolean enabled){setPowerOverlayEnabled(enabled,true);}
+            public Boolean liveToggleState(StageMenuPresentation.Command command){
+                return switch(command){
+                    case POWER_OVERLAY -> powerOverlayEnabled;
+                    case RAIL_ACTIVITY -> railActivity.effectiveKeepActive();
+                    case WORKSPACE_FULLSCREEN -> StageActivity.this.presentation.workspaceFullscreen();
+                    case PIN_PARALLEL_MENUS -> StageActivity.this.presentation.parallelMenusPinned();
+                    default -> null;
+                };
+            }
             public void shortcuts(){showShortcuts(anchor,returnToMore);}
         },()->windowMenu(anchor)));
     }
@@ -16017,10 +16054,9 @@ public final class StageActivity extends Activity {
             sideSecondaryActionVisible=nowSideVisible;
             geometry=null;normalCanvasGeometry=null;fullscreenCanvasGeometry=null;enlargedCanvasGeometry=null;enlargedFullscreenCanvasGeometry=null;
         }
-        floatingHubConfig=preferences.floatingHub.withPlacementAndPosition(FloatingHubConfig.Placement.FREE_EDGE,
-                preferences.floatingHub.effectiveDockedRight(),StageChromePolicy.handleFraction(preferences.floatingHub.effectiveVerticalFraction()))
-                .withIdleStyle(FloatingHubConfig.IdleStyle.EDGE_BAR);
+        floatingHubConfig=preferences.floatingHub!=null?preferences.floatingHub:FloatingHubConfig.DEFAULT;
         appPickerPreferences=preferences.appPicker;
+        if(toolbar!=null)toolbar.setActions(floatingHubConfig.verticalOrderedActions());
         if(floatingHub!=null){
             floatingHub.setHorizontal(windowPreferences.enabled(Option.HORIZONTAL_HUB));
             floatingHub.applyConfig(floatingHubConfig);

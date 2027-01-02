@@ -24,7 +24,8 @@ final class HostModalSurface {
     private final List<View> hidden=new ArrayList<>();
     private final List<Integer> accessibility=new ArrayList<>();
     private final Rect placedSafe=new Rect();
-    private boolean showing,exiting,positioned,previewPeek;
+    private boolean showing,exiting,positioned,previewPeek,fullCanvas;
+    private int scrimColor=WorkbenchTokens.SCRIM;
 
     HostModalSurface(Activity activity,View panel,Runnable dismiss,Runnable fit){
         this(activity.findViewById(android.R.id.content),false,activity.getCurrentFocus(),panel,dismiss,fit);
@@ -34,7 +35,7 @@ final class HostModalSurface {
     }
     private HostModalSurface(FrameLayout targetHost,boolean customHost,View previousFocus,View panel,Runnable dismiss,Runnable fit){
         host=targetHost;this.customHost=customHost;this.panel=panel;this.previousFocus=previousFocus;
-        overlay=new FrameLayout(host.getContext());overlay.setTag(this);overlay.setBackgroundColor(WorkbenchTokens.SCRIM);
+        overlay=new FrameLayout(host.getContext());overlay.setTag(this);overlay.setBackgroundColor(scrimColor);
         overlay.setClickable(true);overlay.setOnClickListener(v->dismiss.run());
         if(customHost)overlay.setOnGenericMotionListener((v,event)->true);
         overlay.setTranslationZ(WorkbenchUi.dp(panel.getContext(),100));
@@ -62,9 +63,13 @@ final class HostModalSurface {
             child.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
         }
         panel.setClickable(true);panel.setFocusableInTouchMode(true);
-        panel.setElevation(WorkbenchUi.dp(panel.getContext(),24));
+        panel.setElevation(fullCanvas?0f:WorkbenchUi.dp(panel.getContext(),24));
         // Fade the group once, without multiplying the panel and scrim alpha curves.
-        panel.setScaleX(.975f);panel.setScaleY(.975f);panel.setTranslationY(WorkbenchUi.dp(panel.getContext(),5));
+        if(fullCanvas){
+            panel.setScaleX(1f);panel.setScaleY(1f);panel.setTranslationY(WorkbenchUi.dp(panel.getContext(),16));
+        }else{
+            panel.setScaleX(.975f);panel.setScaleY(.975f);panel.setTranslationY(WorkbenchUi.dp(panel.getContext(),5));
+        }
         // place() computes a physical left margin even in right-to-left locales.
         overlay.addView(panel,new FrameLayout.LayoutParams(1,1,Gravity.TOP|Gravity.LEFT));
         overlay.setAlpha(replacing?1:0);host.addView(overlay,new FrameLayout.LayoutParams(-1,-1));panel.requestFocus();
@@ -72,10 +77,15 @@ final class HostModalSurface {
         panel.animate().scaleX(1).scaleY(1).translationY(0).setDuration(165).setInterpolator(new DecelerateInterpolator(1.6f)).start();
     }
     boolean isShowing(){return showing;}
+    void setFullCanvas(boolean value){
+        fullCanvas=value;
+        scrimColor=value?WorkbenchTokens.PAGE_SCRIM:WorkbenchTokens.SCRIM;
+        if(!previewPeek)overlay.setBackgroundColor(scrimColor);
+    }
     void setPreviewPeek(boolean active){
         if(previewPeek==active)return;
         previewPeek=active;
-        overlay.setBackgroundColor(active?0x00000000:WorkbenchTokens.SCRIM);
+        overlay.setBackgroundColor(active?0x00000000:scrimColor);
         panel.setElevation(active?0f:WorkbenchUi.dp(panel.getContext(),24));
     }
     boolean isCustomHost(){return customHost;}
@@ -97,6 +107,13 @@ final class HostModalSurface {
         if(lp.width==width&&lp.height==height&&lp.gravity==android.view.Gravity.CENTER)return;
         lp.width=width;lp.height=height;lp.gravity=android.view.Gravity.CENTER;
         panel.setLayoutParams(lp);
+    }
+    void placeFullCanvas(int width,int height){
+        FrameLayout.LayoutParams lp=(FrameLayout.LayoutParams)panel.getLayoutParams();
+        if(lp.width!=width||lp.height!=height||lp.leftMargin!=0||lp.topMargin!=0){
+            lp.width=width;lp.height=height;lp.leftMargin=0;lp.topMargin=0;panel.setLayoutParams(lp);
+        }
+        positioned=true;placedSafe.set(0,0,width,height);
     }
     void place(int width,int height,Rect safe,View anchor){
         place(width,height,safe,anchor,false,false);
@@ -156,7 +173,11 @@ final class HostModalSurface {
         restoreHostState();
         if(!overlay.isAttachedToWindow()){finishExit();return;}
         overlay.animate().alpha(0f).setDuration(115).setInterpolator(new DecelerateInterpolator()).withEndAction(this::finishExit).start();
-        panel.animate().scaleX(.98f).scaleY(.98f).translationY(WorkbenchUi.dp(panel.getContext(),4)).setDuration(115).setInterpolator(new DecelerateInterpolator()).start();
+        if(fullCanvas){
+            panel.animate().translationY(WorkbenchUi.dp(panel.getContext(),12)).setDuration(115).setInterpolator(new DecelerateInterpolator()).start();
+        }else{
+            panel.animate().scaleX(.98f).scaleY(.98f).translationY(WorkbenchUi.dp(panel.getContext(),4)).setDuration(115).setInterpolator(new DecelerateInterpolator()).start();
+        }
     }
     private void restoreHostState(){
         for(int i=0;i<hidden.size();i++)hidden.get(i).setImportantForAccessibility(accessibility.get(i));

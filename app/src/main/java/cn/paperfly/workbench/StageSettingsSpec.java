@@ -125,7 +125,13 @@ final class StageSettingsSpec {
     }
 
     static String floatingHubSummary(FloatingHubConfig config) {
-        return "3 键 · " + (config != null && config.effectiveDockedRight() ? "右侧" : "左侧");
+        FloatingHubConfig c = config == null ? FloatingHubConfig.DEFAULT : config;
+        String where = switch (c.placement) {
+            case AUTO -> c.idleStyle == FloatingHubConfig.IdleStyle.TRANSLUCENT_CAPSULE ? "半透明胶囊" : "自动空档";
+            case FREE_EDGE -> c.effectiveDockedRight() ? "右侧自由贴边" : "左侧自由贴边";
+            default -> c.placement.label;
+        };
+        return c.actions.size() + " 键 · " + where;
     }
 
     static String dockSummary(WorkspaceOptions options, boolean floatingControlsMode) {

@@ -701,7 +701,7 @@ final class WorkbenchFloatingHub extends FrameLayout {
     }
 
     private void updateCapsuleLayout(boolean buttonsChanged) {
-        int count = QUICK.size();
+        int count = config.verticalOrderedActions().size();
         int button = dp(CAPSULE_BTN_DP);
         int line = Math.max(1, dp(.75f)), margin = dp(2);
         int gap = line + 2 * margin;
@@ -726,16 +726,13 @@ final class WorkbenchFloatingHub extends FrameLayout {
         }
     }
 
-    private static final List<FloatingHubConfig.Action> QUICK = java.util.Arrays.asList(
-            FloatingHubConfig.Action.SWITCH_MODE, FloatingHubConfig.Action.DOCK, FloatingHubConfig.Action.ADD_APP);
-
     void setImmersive(boolean immersive) {
         float alpha = immersive ? .35f : 1f;
         if (edgeBar.getAlpha() != alpha) edgeBar.setAlpha(alpha);
     }
 
     private void rebuildCapsuleButtons() {
-        List<FloatingHubConfig.Action> actions = QUICK;
+        List<FloatingHubConfig.Action> actions = config.verticalOrderedActions();
         capsule.removeAllViews();
         Context c = getContext();
         int btnSize = dp(CAPSULE_BTN_DP);
@@ -900,8 +897,10 @@ final class WorkbenchFloatingHub extends FrameLayout {
 
         float minY = dockInset(topSafeMarginDp(), insetTopPx, selfH) - selfH * 0.5f;
         float maxY = Math.max(minY, hostH - dockInset(bottomSafeMarginDp(), insetBottomPx, selfH) - selfH * 0.5f);
-        float targetY = Math.max(minY, Math.min(maxY,
-                hostH * StageChromePolicy.handleFraction(effectiveVerticalFraction()) - selfH * .5f));
+        float frac = config.placement == FloatingHubConfig.Placement.AUTO
+                ? StageChromePolicy.handleFraction(effectiveVerticalFraction())
+                : FloatingHubConfig.clampVerticalFraction(effectiveVerticalFraction());
+        float targetY = Math.max(minY, Math.min(maxY, hostH * frac - selfH * .5f));
 
         cancelSnap();
         if (animateMove) {
@@ -928,7 +927,10 @@ final class WorkbenchFloatingHub extends FrameLayout {
     }
 
     private float fractionForTop(float finalTy, int hostH) {
-        return StageChromePolicy.handleFraction((finalTy + getHeight() * .5f) / Math.max(1, hostH));
+        float raw = (finalTy + getHeight() * .5f) / Math.max(1, hostH);
+        return config.placement == FloatingHubConfig.Placement.AUTO
+                ? StageChromePolicy.handleFraction(raw)
+                : FloatingHubConfig.clampVerticalFraction(raw);
     }
 
     private void handleEdgeDragEnd(float rawX, float finalTy) {

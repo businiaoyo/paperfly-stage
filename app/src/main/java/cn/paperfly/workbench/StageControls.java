@@ -51,8 +51,8 @@ final class StageControls extends FrameLayout {
     private final Consumer<View> onOpenEditor;
     private final int chromeDescendantFocusability = getDescendantFocusability();
     private final DecelerateInterpolator snapDecel = new DecelerateInterpolator(1.7f);
-    private static final List<FloatingHubConfig.Action> ACTIONS = java.util.Arrays.asList(
-            FloatingHubConfig.Action.MENU, FloatingHubConfig.Action.SWITCH_MODE);
+    private List<FloatingHubConfig.Action> actions = FloatingHubConfig.DEFAULT_ACTIONS;
+    private int lastFitWidthPx;
     private StageChromePolicy.StageBarLayout builtLayout;
     private boolean chromeInteractive = true;
     private String currentAppName = "";
@@ -273,21 +273,31 @@ final class StageControls extends FrameLayout {
         }
     }
 
+    void setActions(List<FloatingHubConfig.Action> next) {
+        List<FloatingHubConfig.Action> resolved = (next == null || next.isEmpty())
+                ? FloatingHubConfig.DEFAULT_ACTIONS : next;
+        if (actions.equals(resolved)) return;
+        actions = resolved;
+        builtLayout = null;
+        rebuild(resolveLayout(lastFitWidthPx));
+    }
+
     int desiredHeightPx(int availableWidthPx) {
         boolean vertical = StageChromePolicy.shouldStackStageBarVertically(
-                availableWidthPx, ACTIONS.size(), dp(MIN_HORIZONTAL_ACTION_DP), dp(COMPACT_STRIP_PAD_DP));
+                availableWidthPx, actions.size(), dp(MIN_HORIZONTAL_ACTION_DP), dp(COMPACT_STRIP_PAD_DP));
         if (!vertical) return dp(STRIP_HEIGHT_DP);
-        int count = ACTIONS.size();
+        int count = actions.size();
         return count * dp(ACTION_SIZE_DP) + dp(STRIP_PAD_DP * 2 + 8);
     }
 
     void fit(int widthPx) {
+        lastFitWidthPx = widthPx;
         rebuild(resolveLayout(widthPx));
     }
 
     private StageChromePolicy.StageBarLayout resolveLayout(int availableWidthPx) {
         return StageChromePolicy.resolveStageBarLayout(
-                availableWidthPx, ACTIONS.size(),
+                availableWidthPx, actions.size(),
                 dp(ACTION_SIZE_DP), dp(MIN_HORIZONTAL_ACTION_DP), dp(NORMAL_MIN_ACTION_DP),
                 dp(STRIP_PAD_DP), dp(COMPACT_STRIP_PAD_DP),
                 dp(ICON_DP), dp(COMPACT_ICON_DP), dp(COMPACT_ICON_THRESHOLD_DP));
@@ -313,12 +323,12 @@ final class StageControls extends FrameLayout {
             strip.setLayoutParams(new LayoutParams(-2, dp(STRIP_HEIGHT_DP), Gravity.CENTER));
         }
 
-        List<FloatingHubConfig.Action> actions = ACTIONS;
-        boolean single = actions.size() == 1;
+        List<FloatingHubConfig.Action> list = this.actions;
+        boolean single = list.size() == 1;
         int btnW = layout.buttonWidthPx;
         int btnH = vertical ? dp(ACTION_SIZE_DP) : dp(STRIP_HEIGHT_DP);
-        for (int i = 0; i < actions.size(); i++) {
-            FloatingHubConfig.Action action = actions.get(i);
+        for (int i = 0; i < list.size(); i++) {
+            FloatingHubConfig.Action action = list.get(i);
             boolean isMenu = action == FloatingHubConfig.Action.MENU;
             FrameLayout btn = new FrameLayout(c);
             btn.setTag(action);

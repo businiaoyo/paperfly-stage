@@ -354,11 +354,11 @@ final class StageMenu {
             container.setEnabled(enabled);
             container.setSelected(selected);
             container.setAlpha(enabled ? 1f : .40f);
-            int iconColor = selected ? WorkbenchTokens.INK : WorkbenchTokens.SECONDARY;
+            int fg = selected ? WorkbenchTokens.ON_ACCENT : WorkbenchTokens.SECONDARY;
             container.setBackground(WorkbenchUi.segment(c, selected, 10));
-            label.setTextColor(selected ? WorkbenchTokens.INK : WorkbenchTokens.SECONDARY);
+            label.setTextColor(fg);
             if (icon != null && iconKind != null) {
-                icon.setImageDrawable(new WorkbenchIcon(iconKind, iconColor));
+                icon.setImageDrawable(new WorkbenchIcon(iconKind, fg));
             }
         }
     }
@@ -455,8 +455,9 @@ final class StageMenu {
 
         LinearLayout tools = StageModeControls.row(secondaryCol, twoColumn ? 5 : compactSpacing ? 7 : 9);
         for (StageMenuPresentation.Row row : presentation.quickActionRows()) {
-            StageModeControls.tool(tools, row.label, iconForCommand(row.command), twoColumn,
-                    () -> d.replaceWith(handlerFor(row.command, actions)));
+            boolean isAllSettings = row.command == StageMenuPresentation.Command.MORE_SETTINGS;
+            StageModeControls.tool(tools, isAllSettings ? "全部设置 ›" : row.label, iconForCommand(row.command),
+                    twoColumn, isAllSettings, () -> d.replaceWith(handlerFor(row.command, actions)));
         }
 
         // Sticky footer: neutral "回到主页" only; single-window close belongs to window three-dots / Dock.
@@ -527,88 +528,78 @@ final class StageMenu {
         Context c = d.getContext();
         LinearLayout container = WorkbenchUi.column(c);
 
+        // Compact single-row top header keeps telemetry inline so Shelf & All Settings stay visible above the fold.
         LinearLayout topRow = new LinearLayout(c);
         topRow.setGravity(Gravity.CENTER_VERTICAL);
-        topRow.setPadding(WorkbenchUi.dp(c, 2), WorkbenchUi.dp(c, 2), WorkbenchUi.dp(c, 2), 0);
+        topRow.setPadding(WorkbenchUi.dp(c, 2), WorkbenchUi.dp(c, 1), WorkbenchUi.dp(c, 2), 0);
         if (hasApp && appIcon != null) {
             ImageView icon = new ImageView(c);
             AppPanel.applyIconClip(icon);
             StageDock.bindIcon(icon, appIcon);
             icon.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-            int iconSize = WorkbenchUi.dp(c, compactSingleLine ? 22 : 26);
+            int iconSize = WorkbenchUi.dp(c, 22);
             LinearLayout.LayoutParams iconLp = new LinearLayout.LayoutParams(iconSize, iconSize);
-            iconLp.rightMargin = WorkbenchUi.dp(c, 10);
+            iconLp.rightMargin = WorkbenchUi.dp(c, 8);
             topRow.addView(icon, iconLp);
         } else if (hasApp) {
             View dot = new View(c);
-            dot.setBackground(WorkbenchUi.shape(c, WorkbenchTokens.SECONDARY, 4));
+            dot.setBackground(WorkbenchUi.shape(c, WorkbenchTokens.SUCCESS, 4));
             LinearLayout.LayoutParams dotParams = new LinearLayout.LayoutParams(WorkbenchUi.dp(c, 8), WorkbenchUi.dp(c, 8));
             dotParams.rightMargin = WorkbenchUi.dp(c, 8);
             topRow.addView(dot, dotParams);
         }
 
-        TextView name = WorkbenchUi.text(c, title, compactSingleLine ? 14.5f : 15.5f, WorkbenchTokens.INK);
+        TextView name = WorkbenchUi.text(c, title, 14.5f, WorkbenchTokens.INK);
         name.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         name.setMaxLines(1);
         name.setEllipsize(TextUtils.TruncateAt.END);
-        if (compactSingleLine) name.setMaxWidth(WorkbenchUi.dp(c, 145));
-        topRow.addView(name, compactSingleLine
-                ? new LinearLayout.LayoutParams(-2, -2)
-                : new LinearLayout.LayoutParams(0, -2, 1));
+        name.setMaxWidth(WorkbenchUi.dp(c, compactSingleLine ? 140 : 112));
+        topRow.addView(name, new LinearLayout.LayoutParams(-2, -2));
 
-        if (compactSingleLine) {
-            LinearLayout inlineTele = buildTelemetryBar(d, memory, powerSummary, true, memoryAction);
-            LinearLayout.LayoutParams teleLp = new LinearLayout.LayoutParams(0, -2, 1);
-            teleLp.leftMargin = WorkbenchUi.dp(c, 10);
-            teleLp.rightMargin = WorkbenchUi.dp(c, 8);
-            topRow.addView(inlineTele, teleLp);
-        }
+        LinearLayout inlineTele = buildTelemetryBar(d, memory, powerSummary, true, memoryAction);
+        LinearLayout.LayoutParams teleLp = new LinearLayout.LayoutParams(0, -2, 1);
+        teleLp.leftMargin = WorkbenchUi.dp(c, 8);
+        teleLp.rightMargin = WorkbenchUi.dp(c, 4);
+        topRow.addView(inlineTele, teleLp);
 
         if (hasApp) {
             LinearLayout backBtn = new LinearLayout(c);
             backBtn.setGravity(Gravity.CENTER);
-            backBtn.setMinimumHeight(WorkbenchUi.dp(c, 30));
-            backBtn.setPadding(WorkbenchUi.dp(c, 9), WorkbenchUi.dp(c, 4), WorkbenchUi.dp(c, 11), WorkbenchUi.dp(c, 4));
-            backBtn.setBackground(WorkbenchUi.touch(c, WorkbenchTokens.ELEVATED, 999));
+            backBtn.setMinimumHeight(WorkbenchUi.dp(c, 28));
+            backBtn.setPadding(WorkbenchUi.dp(c, 8), WorkbenchUi.dp(c, 3), WorkbenchUi.dp(c, 10), WorkbenchUi.dp(c, 3));
+            backBtn.setBackground(WorkbenchUi.touchBorder(c, WorkbenchTokens.GROUP, WorkbenchTokens.HAIRLINE, 999));
             backBtn.setFocusable(true);
             backBtn.setContentDescription("向当前应用发送一次返回");
             backBtn.setTooltipText("向当前应用发送一次返回");
             HostPointerIcons.setHand(backBtn);
             backBtn.addView(WorkbenchUi.icon(c, WorkbenchIcon.Kind.BACK, WorkbenchTokens.SECONDARY),
-                    new LinearLayout.LayoutParams(WorkbenchUi.dp(c, 13), WorkbenchUi.dp(c, 13)));
-            TextView backLabel = WorkbenchUi.text(c, "返回", 12.5f, WorkbenchTokens.SECONDARY);
+                    new LinearLayout.LayoutParams(WorkbenchUi.dp(c, 12), WorkbenchUi.dp(c, 12)));
+            TextView backLabel = WorkbenchUi.text(c, "返回", 12, WorkbenchTokens.INK);
             backLabel.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
             LinearLayout.LayoutParams backLp = new LinearLayout.LayoutParams(-2, -2);
             backLp.leftMargin = WorkbenchUi.dp(c, 3);
             backBtn.addView(backLabel, backLp);
             backBtn.setOnClickListener(v -> d.runAfterDismiss(backAction));
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
-            lp.leftMargin = WorkbenchUi.dp(c, 8);
+            lp.leftMargin = WorkbenchUi.dp(c, 4);
             topRow.addView(backBtn, lp);
         }
 
         FrameLayout closeBtn = new FrameLayout(c);
-        int closeSize = WorkbenchUi.dp(c, 30);
-        closeBtn.setBackground(WorkbenchUi.touch(c, WorkbenchTokens.ELEVATED, 999));
+        int closeSize = WorkbenchUi.dp(c, 28);
+        closeBtn.setBackground(WorkbenchUi.touchBorder(c, WorkbenchTokens.GROUP, WorkbenchTokens.HAIRLINE, 999));
         closeBtn.setFocusable(true);
         closeBtn.setContentDescription("收起主菜单");
         closeBtn.setTooltipText("收起主菜单");
         HostPointerIcons.setHand(closeBtn);
         closeBtn.addView(WorkbenchUi.icon(c, WorkbenchIcon.Kind.CLOSE, WorkbenchTokens.SECONDARY),
-                new FrameLayout.LayoutParams(WorkbenchUi.dp(c, 14), WorkbenchUi.dp(c, 14), Gravity.CENTER));
+                new FrameLayout.LayoutParams(WorkbenchUi.dp(c, 13), WorkbenchUi.dp(c, 13), Gravity.CENTER));
         closeBtn.setOnClickListener(v -> d.dismiss());
         LinearLayout.LayoutParams closeLp = new LinearLayout.LayoutParams(closeSize, closeSize);
-        closeLp.leftMargin = WorkbenchUi.dp(c, 6);
+        closeLp.leftMargin = WorkbenchUi.dp(c, 5);
         topRow.addView(closeBtn, closeLp);
 
         container.addView(topRow, new LinearLayout.LayoutParams(-1, -2));
-
-        if (!compactSingleLine) {
-            LinearLayout telemetryBar = buildTelemetryBar(d, memory, powerSummary, false, memoryAction);
-            LinearLayout.LayoutParams teleLp = new LinearLayout.LayoutParams(-1, -2);
-            teleLp.topMargin = WorkbenchUi.dp(c, 6);
-            container.addView(telemetryBar, teleLp);
-        }
 
         if (externalDisplay != null) {
             LinearLayout extRow = new LinearLayout(c);
@@ -651,29 +642,24 @@ final class StageMenu {
         bar.setContentDescription("系统可用内存 " + memory + "，点击查看内存与功耗详情");
         bar.setTooltipText("查看内存与功耗详情");
 
-        TextView memPrefix = WorkbenchUi.text(c, inline ? "内存" : "可用内存", 12, WorkbenchTokens.SECONDARY);
-        memPrefix.setMaxLines(1);
-        bar.addView(memPrefix);
-
-        TextView memValue = WorkbenchUi.text(c, memory, 12, 0xdcf4f6fa);
+        TextView memValue = WorkbenchUi.text(c, memory, 12, WorkbenchTokens.INK);
         memValue.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         memValue.setFontFeatureSettings("tnum");
         memValue.setMaxLines(1);
+        memValue.setEllipsize(TextUtils.TruncateAt.END);
         memValue.setTag(MEMORY_VALUE_TAG);
-        LinearLayout.LayoutParams memLp = new LinearLayout.LayoutParams(-2, -2);
-        memLp.leftMargin = WorkbenchUi.dp(c, 5);
-        bar.addView(memValue, memLp);
+        bar.addView(memValue, new LinearLayout.LayoutParams(-2, -2));
 
         boolean hasPower = powerSummary != null && !powerSummary.isEmpty();
         TextView sep = WorkbenchUi.text(c, "·", 12, WorkbenchTokens.TERTIARY);
         sep.setTag(POWER_SEP_TAG);
         sep.setVisibility(hasPower ? View.VISIBLE : View.GONE);
         LinearLayout.LayoutParams sepLp = new LinearLayout.LayoutParams(-2, -2);
-        sepLp.leftMargin = WorkbenchUi.dp(c, 6);
-        sepLp.rightMargin = WorkbenchUi.dp(c, 6);
+        sepLp.leftMargin = WorkbenchUi.dp(c, 4);
+        sepLp.rightMargin = WorkbenchUi.dp(c, 4);
         bar.addView(sep, sepLp);
 
-        TextView powerVal = WorkbenchUi.text(c, hasPower ? powerSummary : "", 12, 0xdcf4f6fa);
+        TextView powerVal = WorkbenchUi.text(c, hasPower ? powerSummary : "", 12, WorkbenchTokens.SUCCESS);
         powerVal.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         powerVal.setFontFeatureSettings("tnum");
         powerVal.setMaxLines(1);
@@ -681,19 +667,6 @@ final class StageMenu {
         powerVal.setTag(POWER_VALUE_TAG);
         powerVal.setVisibility(hasPower ? View.VISIBLE : View.GONE);
         bar.addView(powerVal, new LinearLayout.LayoutParams(-2, -2));
-
-        bar.addView(new View(c), new LinearLayout.LayoutParams(0, 1, 1));
-
-        TextView detailText = WorkbenchUi.text(c, "详情", 12, WorkbenchTokens.TERTIARY);
-        detailText.setMaxLines(1);
-        LinearLayout.LayoutParams detailLp = new LinearLayout.LayoutParams(-2, -2);
-        detailLp.leftMargin = WorkbenchUi.dp(c, 6);
-        bar.addView(detailText, detailLp);
-
-        ImageView arrow = WorkbenchUi.icon(c, WorkbenchIcon.Kind.NEXT, WorkbenchTokens.TERTIARY);
-        LinearLayout.LayoutParams arrowLp = new LinearLayout.LayoutParams(WorkbenchUi.dp(c, 12), WorkbenchUi.dp(c, 12));
-        arrowLp.leftMargin = WorkbenchUi.dp(c, 2);
-        bar.addView(arrow, arrowLp);
 
         bar.setOnClickListener(v -> d.replaceWith(memoryAction));
         return bar;
@@ -828,6 +801,7 @@ final class StageMenu {
 
         final Switch finalSw = sw;
         final TextView finalState = stateView;
+        final Boolean[] lastInverted = new Boolean[1];
         bindings.add(() -> {
             boolean checked = switch (row.command) {
                 case WORKSPACE_FULLSCREEN -> actions.isFullscreen();
@@ -841,18 +815,27 @@ final class StageMenu {
             tile.setSelected(active);
             tile.setAlpha(row.enabled ? 1f : .44f);
             HostPointerIcons.setHand(tile, row.enabled || row.slotIndex >= 0);
-            tile.setBackground(WorkbenchUi.touch(c,
-                    active ? WorkbenchTokens.ACTIVE_TILE : WorkbenchTokens.GROUP, WorkbenchTokens.CARD_RADIUS));
-            iconWrap.setBackground(WorkbenchUi.shape(c, active ? 0x24ffffff : 0x12ffffff, 9));
-            iconView.setImageDrawable(new WorkbenchIcon(kind, active ? WorkbenchTokens.INK : WorkbenchTokens.SECONDARY));
-            if (finalSw != null) finalSw.setChecked(checked);
+            tile.setBackground(active
+                    ? WorkbenchUi.touchBorder(c, WorkbenchTokens.ACCENT, 0x66ffffff, WorkbenchTokens.CARD_RADIUS)
+                    : WorkbenchUi.touchBorder(c, WorkbenchTokens.GROUP, WorkbenchTokens.HAIRLINE, WorkbenchTokens.CARD_RADIUS));
+            iconWrap.setBackground(WorkbenchUi.shape(c, active ? 0x1812151c : 0x14ffffff, 9));
+            iconView.setImageDrawable(new WorkbenchIcon(kind, active ? WorkbenchTokens.ON_ACCENT : WorkbenchTokens.SECONDARY));
+            titleView.setTextColor(active ? WorkbenchTokens.ON_ACCENT : WorkbenchTokens.INK);
+            if (finalSw != null) {
+                finalSw.setChecked(checked);
+                if (lastInverted[0] == null || lastInverted[0] != active) {
+                    lastInverted[0] = active;
+                    if (active) WorkbenchUi.styleInvertedCompactSwitch(finalSw);
+                    else WorkbenchUi.styleCompactSwitch(finalSw);
+                }
+            }
             if (finalState != null) {
                 String stateLabel = switch (row.command) {
                     case RAIL_ACTIVITY -> !row.enabled ? "常开" : (checked ? "实时" : "省电");
                     default -> checked ? "已开" : "已关";
                 };
                 finalState.setText(stateLabel);
-                finalState.setTextColor(active ? WorkbenchTokens.INK : WorkbenchTokens.TERTIARY);
+                finalState.setTextColor(active ? WorkbenchTokens.ON_ACCENT_SUB : WorkbenchTokens.TERTIARY);
             }
             tile.setContentDescription(row.label + (row.toggle ? checked ? "，已开" : "，已关" : "")
                     + (row.slotIndex >= 0 ? "，长按更换" : ""));
@@ -924,7 +907,7 @@ final class StageMenu {
             group.addView(div, divLp);
         }
 
-        // Transfer Shelf split row: left opens shelf panel, right switch toggles enabled in-place.
+        // Transfer Shelf split row: left opens shelf panel, right switch toggles enabled with linked-impact confirmation.
         LinearLayout shelfRow = new LinearLayout(c);
         shelfRow.setGravity(Gravity.CENTER_VERTICAL);
         shelfRow.setMinimumHeight(rowMinH);
@@ -933,27 +916,43 @@ final class StageMenu {
         LinearLayout shelfMain = new LinearLayout(c);
         shelfMain.setGravity(Gravity.CENTER_VERTICAL);
         shelfMain.setMinimumHeight(rowMinH);
-        shelfMain.setPadding(WorkbenchUi.dp(c, 13), 0, WorkbenchUi.dp(c, 6), 0);
+        shelfMain.setPadding(WorkbenchUi.dp(c, 13), WorkbenchUi.dp(c, 6), WorkbenchUi.dp(c, 6), WorkbenchUi.dp(c, 6));
         shelfMain.setBackground(WorkbenchUi.touch(c, 0, 12));
         shelfMain.setFocusable(true);
         HostPointerIcons.setHand(shelfMain);
 
         ImageView shelfIcon = WorkbenchUi.icon(c, WorkbenchIcon.Kind.CLIPBOARD, WorkbenchTokens.SECONDARY);
         LinearLayout.LayoutParams sIcoLp = new LinearLayout.LayoutParams(WorkbenchUi.dp(c, 17), WorkbenchUi.dp(c, 17));
-        sIcoLp.setMarginEnd(WorkbenchUi.dp(c, 11));
+        sIcoLp.setMarginEnd(WorkbenchUi.dp(c, 10));
         shelfMain.addView(shelfIcon, sIcoLp);
 
+        LinearLayout shelfWords = WorkbenchUi.column(c);
+        LinearLayout shelfTop = new LinearLayout(c);
+        shelfTop.setGravity(Gravity.CENTER_VERTICAL);
         TextView shelfLabel = WorkbenchUi.text(c, "暂存架", 13.5f, WorkbenchTokens.INK);
         shelfLabel.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
-        shelfMain.addView(shelfLabel, new LinearLayout.LayoutParams(0, -2, 1));
+        shelfTop.addView(shelfLabel, new LinearLayout.LayoutParams(-2, -2));
 
-        TextView shelfCount = WorkbenchUi.text(c, "", 12, WorkbenchTokens.TERTIARY);
+        TextView shelfCount = WorkbenchUi.text(c, "", 12, WorkbenchTokens.SUCCESS);
+        shelfCount.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         shelfCount.setSingleLine();
-        shelfMain.addView(shelfCount, new LinearLayout.LayoutParams(-2, -2));
+        shelfCount.setPadding(WorkbenchUi.dp(c, 6), WorkbenchUi.dp(c, 1), WorkbenchUi.dp(c, 6), WorkbenchUi.dp(c, 1));
+        LinearLayout.LayoutParams cntLp = new LinearLayout.LayoutParams(-2, -2);
+        cntLp.setMarginStart(WorkbenchUi.dp(c, 6));
+        shelfTop.addView(shelfCount, cntLp);
+
+        shelfWords.addView(shelfTop, new LinearLayout.LayoutParams(-1, -2));
+        TextView shelfSub = WorkbenchUi.text(c, "含长按拖动与工作台分享", 12, WorkbenchTokens.TERTIARY);
+        shelfSub.setMaxLines(1);
+        shelfSub.setEllipsize(TextUtils.TruncateAt.END);
+        LinearLayout.LayoutParams subLp = new LinearLayout.LayoutParams(-1, -2);
+        subLp.topMargin = WorkbenchUi.dp(c, 2);
+        shelfWords.addView(shelfSub, subLp);
+        shelfMain.addView(shelfWords, new LinearLayout.LayoutParams(0, -2, 1));
 
         ImageView shelfArrow = WorkbenchUi.icon(c, WorkbenchIcon.Kind.NEXT, WorkbenchTokens.TERTIARY);
         LinearLayout.LayoutParams sArrowLp = new LinearLayout.LayoutParams(WorkbenchUi.dp(c, 12), WorkbenchUi.dp(c, 12));
-        sArrowLp.setMarginStart(WorkbenchUi.dp(c, 3));
+        sArrowLp.setMarginStart(WorkbenchUi.dp(c, 4));
         shelfMain.addView(shelfArrow, sArrowLp);
 
         shelfMain.setOnClickListener(v -> d.replaceWith(actions::transferShelf));
@@ -966,30 +965,103 @@ final class StageMenu {
         LinearLayout.LayoutParams swLp = new LinearLayout.LayoutParams(-2, -2);
         swLp.setMarginStart(WorkbenchUi.dp(c, 6));
         shelfRow.addView(shelfSwitch, swLp);
+        group.addView(shelfRow, new LinearLayout.LayoutParams(-1, -2));
+
+        // Inline confirmation when disabling: explains all 3 coupled capabilities clearly before committing.
+        LinearLayout confirmBox = WorkbenchUi.column(c);
+        confirmBox.setVisibility(View.GONE);
+        confirmBox.setPadding(WorkbenchUi.dp(c, 11), WorkbenchUi.dp(c, 9), WorkbenchUi.dp(c, 11), WorkbenchUi.dp(c, 10));
+        confirmBox.setBackground(WorkbenchUi.touchBorder(c, 0xc812151c, WorkbenchTokens.WARN_RIM, 12));
+        TextView confirmTitle = WorkbenchUi.text(c, "关闭后将同时停用：暂存架 · 长按拖动 · 工作台分享", 12, WorkbenchTokens.WARN);
+        confirmTitle.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        confirmBox.addView(confirmTitle, new LinearLayout.LayoutParams(-1, -2));
+        TextView confirmNote = WorkbenchUi.text(c, "应用恢复原生长按，已有素材保留至退出工作台。", 12, WorkbenchTokens.SECONDARY);
+        LinearLayout.LayoutParams noteLp = new LinearLayout.LayoutParams(-1, -2);
+        noteLp.topMargin = WorkbenchUi.dp(c, 3);
+        confirmBox.addView(confirmNote, noteLp);
+        LinearLayout confirmBtns = new LinearLayout(c);
+        LinearLayout.LayoutParams btnsLp = new LinearLayout.LayoutParams(-1, -2);
+        btnsLp.topMargin = WorkbenchUi.dp(c, 8);
+        Button cancelOff = WorkbenchUi.button(c, "取消", false);
+        cancelOff.setMinHeight(WorkbenchUi.dp(c, 34));
+        cancelOff.setMinimumHeight(WorkbenchUi.dp(c, 34));
+        cancelOff.setTextSize(12.5f);
+        Button okOff = WorkbenchUi.button(c, "确认停用", true);
+        okOff.setMinHeight(WorkbenchUi.dp(c, 34));
+        okOff.setMinimumHeight(WorkbenchUi.dp(c, 34));
+        okOff.setTextSize(12.5f);
+        okOff.setTextColor(0xff17140d);
+        okOff.setBackground(WorkbenchUi.touch(c, WorkbenchTokens.WARN, 11));
+        confirmBtns.addView(cancelOff, new LinearLayout.LayoutParams(0, -2, 1));
+        LinearLayout.LayoutParams okLp = new LinearLayout.LayoutParams(0, -2, 1.25f);
+        okLp.setMarginStart(WorkbenchUi.dp(c, 8));
+        confirmBtns.addView(okOff, okLp);
+        confirmBox.addView(confirmBtns, btnsLp);
+        LinearLayout.LayoutParams cbLp = new LinearLayout.LayoutParams(-1, -2);
+        cbLp.setMargins(WorkbenchUi.dp(c, 10), 0, WorkbenchUi.dp(c, 10), WorkbenchUi.dp(c, 10));
+        group.addView(confirmBox, cbLp);
+
+        // Compact 3-chip paused state indicator when Shelf is OFF.
+        LinearLayout pausedChips = new LinearLayout(c);
+        pausedChips.setVisibility(View.GONE);
+        pausedChips.setPadding(WorkbenchUi.dp(c, 12), 0, WorkbenchUi.dp(c, 12), WorkbenchUi.dp(c, 10));
+        for (String chipLabel : new String[]{"暂存架已停", "长按拖动已停", "工作台分享已停"}) {
+            TextView chip = WorkbenchUi.text(c, chipLabel, 12, WorkbenchTokens.WARN);
+            chip.setSingleLine();
+            chip.setPadding(WorkbenchUi.dp(c, 7), WorkbenchUi.dp(c, 2), WorkbenchUi.dp(c, 7), WorkbenchUi.dp(c, 2));
+            chip.setBackground(WorkbenchUi.touchBorder(c, WorkbenchTokens.WARN_BG, WorkbenchTokens.WARN_RIM, 999));
+            LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(-2, -2);
+            if (pausedChips.getChildCount() > 0) clp.setMarginStart(WorkbenchUi.dp(c, 5));
+            pausedChips.addView(chip, clp);
+        }
+        group.addView(pausedChips, new LinearLayout.LayoutParams(-1, -2));
 
         final boolean[] syncingShelf = {false};
+        final boolean[] pendingDisable = {false};
         Runnable syncShelf = () -> {
             boolean enabled = actions.isTransferShelfEnabled();
+            if (!enabled) pendingDisable[0] = false;
             int count = actions.transferShelfCount();
             StageMenuPresentation.Row state = StageMenuPresentation.transferShelfRow(enabled, count);
             syncingShelf[0] = true;
             try {
-                shelfSwitch.setChecked(enabled);
+                shelfSwitch.setChecked(enabled && !pendingDisable[0]);
             } finally {
                 syncingShelf[0] = false;
             }
             shelfIcon.setImageDrawable(new WorkbenchIcon(WorkbenchIcon.Kind.CLIPBOARD,
-                    enabled ? WorkbenchTokens.INK : WorkbenchTokens.SECONDARY));
+                    enabled ? WorkbenchTokens.INK : WorkbenchTokens.WARN));
             shelfCount.setText(state.badge);
+            shelfCount.setTextColor(enabled ? WorkbenchTokens.SUCCESS : WorkbenchTokens.WARN);
+            shelfCount.setBackground(WorkbenchUi.shape(c, enabled ? WorkbenchTokens.SUCCESS_BG : WorkbenchTokens.WARN_BG, 999));
+            shelfSub.setText(enabled ? "含长按拖动与工作台分享" : "长按拖动与工作台分享已同步停用");
+            shelfSub.setTextColor(enabled ? WorkbenchTokens.TERTIARY : WorkbenchTokens.WARN);
+            confirmBox.setVisibility(pendingDisable[0] ? View.VISIBLE : View.GONE);
+            pausedChips.setVisibility(!enabled ? View.VISIBLE : View.GONE);
             shelfMain.setContentDescription("打开暂存架，" + state.badge);
+            if (d.isShowing()) d.fit();
         };
-        shelfSwitch.setOnCheckedChangeListener((buttonView, isChecked) -> {
-            if (syncingShelf[0]) return;
-            actions.setTransferShelfEnabled(isChecked);
+        cancelOff.setOnClickListener(v -> {
+            pendingDisable[0] = false;
             syncShelf.run();
         });
+        okOff.setOnClickListener(v -> {
+            pendingDisable[0] = false;
+            actions.setTransferShelfEnabled(false);
+            syncShelf.run();
+        });
+        shelfSwitch.setOnCheckedChangeListener((buttonView, isChecked) -> {
+            if (syncingShelf[0]) return;
+            if (!isChecked && actions.isTransferShelfEnabled()) {
+                pendingDisable[0] = true;
+                syncShelf.run();
+            } else {
+                pendingDisable[0] = false;
+                actions.setTransferShelfEnabled(true);
+                syncShelf.run();
+            }
+        });
         bindings.add(syncShelf);
-        group.addView(shelfRow, new LinearLayout.LayoutParams(-1, -2));
 
         LinearLayout.LayoutParams groupLp = new LinearLayout.LayoutParams(-1, -2);
         groupLp.topMargin = WorkbenchUi.dp(c, twoColumn ? 5 : compact ? 7 : 9);

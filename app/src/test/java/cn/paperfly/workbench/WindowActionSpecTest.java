@@ -9,18 +9,29 @@ import static cn.paperfly.workbench.WindowActionSpec.Command.*;
 import static org.junit.Assert.*;
 
 public final class WindowActionSpecTest {
-    @Test public void oneAnchorPerModeEvenWithLegacyCornerPlacements() {
+    @Test public void oneAnchorPerModeRespectsCustomCapsulePlacements() {
         for (WorkspaceMode mode : WorkspaceMode.values()) {
-            var expected = switch (mode) {
-                case STAGE -> STAGE_BAR;
-                case ONE_STEP -> ONE_STEP_HEADER;
-                case PC_DESKTOP -> NONE; // The taskbar owns its menu.
-                default -> FLOATING_HUB;
-            };
             for (var placement : FloatingHubConfig.Placement.values()) {
                 for (int flags = 0; flags < 16; flags++) {
+                    boolean horiz = (flags & 2) != 0;
+                    boolean railHidden = (flags & 4) != 0;
+                    boolean railRight = (flags & 8) != 0;
+                    var expected = switch (mode) {
+                        case ONE_STEP -> ONE_STEP_HEADER;
+                        case PC_DESKTOP -> NONE; // The taskbar owns its menu.
+                        case STAGE -> {
+                            FloatingHubConfig.Placement barCorner = railRight
+                                    ? FloatingHubConfig.Placement.TOP_RIGHT
+                                    : FloatingHubConfig.Placement.TOP_LEFT;
+                            yield (placement == FloatingHubConfig.Placement.FREE_EDGE
+                                    || railHidden
+                                    || (placement.isCorner() && (horiz || placement != barCorner)))
+                                    ? FLOATING_HUB : STAGE_BAR;
+                        }
+                        default -> FLOATING_HUB;
+                    };
                     assertEquals(expected, StageChromePolicy.globalControl(mode, (flags&1)!=0,
-                            (flags&2)!=0, (flags&4)!=0, (flags&8)!=0, placement, true));
+                            horiz, railHidden, railRight, placement, true));
                 }
             }
             assertEquals(NONE, StageChromePolicy.globalControl(mode, false,false,false,false));

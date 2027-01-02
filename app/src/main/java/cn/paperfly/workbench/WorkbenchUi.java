@@ -64,32 +64,40 @@ final class WorkbenchUi {
         return ripple(c,primary?porcelain(c,radius):shape(c,WorkbenchTokens.ELEVATED,radius),radius);
     }
     static Drawable option(Context c,boolean selected,float radius){
-        return ripple(c,shape(c,selected?WorkbenchTokens.PILL_ACTIVE:WorkbenchTokens.GROUP,radius),radius);
+        return ripple(c,shape(c,selected?WorkbenchTokens.ACCENT:WorkbenchTokens.GROUP,radius),radius);
     }
     static Drawable segment(Context c,boolean selected,float radius){
-        return ripple(c,shape(c,selected?WorkbenchTokens.PILL_ACTIVE:0,radius),radius);
+        return ripple(c,shape(c,selected?WorkbenchTokens.ACCENT:0,radius),radius);
     }
     static void styleOption(TextView button,boolean active){
         button.setSelected(active);
-        button.setTextColor(active?INK:WorkbenchTokens.SECONDARY);
+        button.setTextColor(active?ON_ACCENT:WorkbenchTokens.SECONDARY);
         button.setBackground(option(button.getContext(),active,12));
     }
     static void styleSegment(TextView button,boolean active){
         button.setSelected(active);
-        button.setTextColor(active?INK:WorkbenchTokens.SECONDARY);
+        button.setTextColor(active?ON_ACCENT:WorkbenchTokens.SECONDARY);
         button.setBackground(segment(button.getContext(),active,10));
     }
     static GradientDrawable segmentedTrack(Context c,float radius){
-        return shape(c,WorkbenchTokens.SEG_TRACK,radius);
+        GradientDrawable background=shape(c,WorkbenchTokens.SEG_TRACK,radius);
+        background.setStroke(Math.max(1,dp(c,.75f)),0x16ffffff);
+        return background;
     }
     static GradientDrawable sliderWell(Context c,float radius){
-        return shape(c,WorkbenchTokens.SLIDER_WELL,radius);
+        GradientDrawable background=shape(c,WorkbenchTokens.SLIDER_WELL,radius);
+        background.setStroke(Math.max(1,dp(c,.75f)),0x14ffffff);
+        return background;
     }
     static GradientDrawable field(Context c,float radius){
-        return shape(c,0x12ffffff,radius);
+        GradientDrawable background=shape(c,0x14ffffff,radius);
+        background.setStroke(Math.max(1,dp(c,.75f)),LINE);
+        return background;
     }
     static GradientDrawable groupCard(Context c,float radius){
-        return shape(c,WorkbenchTokens.GROUP,radius);
+        GradientDrawable background=shape(c,WorkbenchTokens.GROUP,radius);
+        background.setStroke(Math.max(1,dp(c,.75f)),0x18ffffff);
+        return background;
     }
     static TextView text(Context c,String value,int sp,int color){return text(c,value,(float)sp,color);}
     static TextView text(Context c,String value,float sp,int color){TextView t=new TextView(c);t.setText(value);t.setTextSize(Math.max(WorkbenchTokens.MIN_SP,sp));t.setTextColor(color);t.setIncludeFontPadding(false);t.setGravity(Gravity.CENTER_VERTICAL);return t;}
@@ -137,19 +145,22 @@ final class WorkbenchUi {
         row.addView(toggle);row.setOnClickListener(v->toggle.setChecked(!toggle.isChecked()));box.addView(row);return toggle;
     }
     static void styleSwitch(Switch toggle){
-        styleSwitch(toggle,42,24,18,3);
+        styleSwitch(toggle,40,23,17,3,WorkbenchTokens.SWITCH_ON_TRACK,WorkbenchTokens.SWITCH_ON_THUMB);
     }
     static void styleCompactSwitch(Switch toggle){
-        styleSwitch(toggle,36,21,15,3);
+        styleSwitch(toggle,36,21,15,3,WorkbenchTokens.SWITCH_ON_TRACK,WorkbenchTokens.SWITCH_ON_THUMB);
     }
-    private static void styleSwitch(Switch toggle,int trackWDp,int trackHDp,int thumbDp,int insetDp){
+    static void styleInvertedCompactSwitch(Switch toggle){
+        styleSwitch(toggle,36,21,15,3,WorkbenchTokens.SWITCH_INV_ON_TRACK,WorkbenchTokens.SWITCH_INV_ON_THUMB);
+    }
+    private static void styleSwitch(Switch toggle,int trackWDp,int trackHDp,int thumbDp,int insetDp,int onTrackColor,int onThumbColor){
         Context c=toggle.getContext();
         int trackW=dp(c,trackWDp),trackH=dp(c,trackHDp),thumbSize=dp(c,thumbDp),inset=dp(c,insetDp);
         GradientDrawable trackOn=new GradientDrawable();
         trackOn.setShape(GradientDrawable.RECTANGLE);
         trackOn.setSize(trackW,trackH);
         trackOn.setCornerRadius(trackH/2f);
-        trackOn.setColor(WorkbenchTokens.SWITCH_ON_TRACK);
+        trackOn.setColor(onTrackColor);
         trackOn.setPadding(inset,inset,inset,inset);
         GradientDrawable trackOff=new GradientDrawable();
         trackOff.setShape(GradientDrawable.RECTANGLE);
@@ -164,7 +175,7 @@ final class WorkbenchUi {
         GradientDrawable thumbOnCore=new GradientDrawable();
         thumbOnCore.setShape(GradientDrawable.OVAL);
         thumbOnCore.setSize(thumbSize,thumbSize);
-        thumbOnCore.setColor(WorkbenchTokens.SWITCH_ON_THUMB);
+        thumbOnCore.setColor(onThumbColor);
         GradientDrawable thumbOffCore=new GradientDrawable();
         thumbOffCore.setShape(GradientDrawable.OVAL);
         thumbOffCore.setSize(thumbSize,thumbSize);
@@ -178,6 +189,8 @@ final class WorkbenchUi {
         toggle.setTrackDrawable(track);
         toggle.setThumbDrawable(thumb);
         toggle.setSwitchMinWidth(trackW);
+        toggle.refreshDrawableState();
+        toggle.jumpDrawablesToCurrentState();
         HostPointerIcons.setHand(toggle, toggle.isEnabled());
     }
     static void slider(Context c, LinearLayout box, String label, int initial, int min, int max,
