@@ -6497,9 +6497,11 @@ public final class StageActivity extends Activity {
     private int railEntries(){return layout().railEntries();}
     private void clampRail(){
         float max=layout().clampOffset(Float.MAX_VALUE);
-        if(railScroll.running())stopRailFlight();
+        boolean stoppedFlight=railScroll.running();
+        if(stoppedFlight)stopRailFlight();
         railScroll.syncBounds(max);
         railOffset=layout().clampOffset(railOffset);
+        if(stoppedFlight)syncRailAfterFlight();
     }
     private void scrollRailTo(float offset){
         float next=layout().clampOffset(offset);
@@ -7385,7 +7387,7 @@ public final class StageActivity extends Activity {
     }
     private void openRailRadialMenuFromHold(){
         if(!trackingRail||touchedSide==null||railDragArmed)return;
-        if(railScroll.browsing())cancelRailScroll();
+        if(railScroll.browsing()||railShifted())cancelRailScroll();
         AppWindow target=touchedSide;
         if(!showRailRadialMenu(target)){
             beginRailDrag(false);
@@ -7643,11 +7645,18 @@ public final class StageActivity extends Activity {
         if(railFlight!=null)Choreographer.getInstance().removeFrameCallback(railFlight);
         railFlight=null;
     }
+    private boolean railShifted(){return railScroll.shift()!=0||presentedRailShift!=0;}
+    private void syncRailAfterFlight(){
+        syncHostRefreshRate(false);
+        if(!ending)syncRailActivity();
+    }
     private void cancelRailScroll(){
+        boolean stoppedFlight=railFlight!=null;
         stopRailFlight();
-        boolean shifted=railScroll.shift()!=0||presentedRailShift!=0;
+        boolean shifted=railShifted();
         railScroll.cancel();
         if(shifted&&!ending)applyFrame();
+        if(stoppedFlight)syncRailAfterFlight();
     }
     private void interruptRailScroll(){
         if(railScroll.browsing()||(trackingRail&&!railDragArmed&&!railMenuHolding
@@ -7659,7 +7668,10 @@ public final class StageActivity extends Activity {
     private void releaseRailScroll(float velocity){
         if(animating){cancelRailScroll();return;}
         railScroll.syncBounds(layout().clampOffset(Float.MAX_VALUE));
-        if(!railScroll.release(velocity,System.nanoTime())){saveState();syncDisplayMirrors();syncRailActivity();return;}
+        if(!railScroll.release(velocity,System.nanoTime())){
+            if(presentedRailShift!=0)applyFrame();
+            saveState();syncDisplayMirrors();syncRailAfterFlight();return;
+        }
         // Do not drive the layout springs or hide the primary split divider for a rail-only fling.
         railFlight=new Choreographer.FrameCallback(){
             @Override public void doFrame(long time){
@@ -7673,7 +7685,7 @@ public final class StageActivity extends Activity {
                 }
                 if(changed)applyFrame();
                 if(railScroll.running())Choreographer.getInstance().postFrameCallback(this);
-                else{railFlight=null;saveState();syncRailActivity();syncHostRefreshRate(false);syncDisplayMirrors();}
+                else{railFlight=null;saveState();syncRailAfterFlight();syncDisplayMirrors();}
             }
         };
         syncHostRefreshRate(false);
@@ -7709,7 +7721,7 @@ public final class StageActivity extends Activity {
             }
             if(!horizontalRailMode&&!oneStep){
                 stopRailFlight();
-                railScroll.begin(railOffset,layout().clampOffset(Float.MAX_VALUE),stageDensity());
+                railScroll.begin(railOffset,layout().clampOffset(Float.MAX_VALUE),stageDensity(),System.nanoTime());
             }
             touchedSide=window;touchedAddCard=adding;trackingRail=true;gestureOffset=railOffset;railDismissReady=false;railReordering=false;railReorderChanged=false;railReorderSlot=-1;railMenuHolding=false;
             railMenuDownX=event.getRawX();railMenuDownY=event.getRawY();
@@ -7769,7 +7781,7 @@ public final class StageActivity extends Activity {
         float releaseVelocity=!oneStep&&!horizontalRailMode&&action==MotionEvent.ACTION_UP&&railScroll.browsing()
                 ?railGesture.releaseVelocityY(event.getEventTime(),event.getRawY()):0;
         railGesture.move(event.getRawX(),event.getRawY(),event.getEventTime(),canScroll,horizontalRailMode);
-        if(!oneStep&&!horizontalRailMode&&action==MotionEvent.ACTION_MOVE&&railScroll.browsing()
+        if(!oneStep&&!horizontalRailMode&&action==MotionEvent.ACTION_MOVE&&(railScroll.browsing()||railShifted())
                 &&railGesture.axis==RailGesture.HORIZONTAL)cancelRailScroll();
         if(oneStep&&touchedSide!=null&&!oneStepVideo.active()&&railGesture.axis==RailGesture.VERTICAL
                 &&slots.card(touchedSide.id)!=null&&slots.card(touchedSide.id).apps.size()==1
@@ -7899,12 +7911,19 @@ public final class StageActivity extends Activity {
             }
             AppWindow chosen=touchedSide;boolean addChosen=touchedAddCard;trackingRail=false;touchedSide=null;touchedAddCard=false;
             if(!oneStep&&!horizontalRailMode&&railScroll.browsing()){
-                // A touch that stopped motion is not a click, even without another MOVE.
+                // A touch that stopped a fast fling is not a click, even without another MOVE.
                 // A card already committed to dismissal still needs its exit spring and removal.
                 for(AppWindow w:windows)if(w.closing){cancelRailScroll();startAnimation();return true;}
                 if(action==MotionEvent.ACTION_UP)releaseRailScroll(releaseVelocity);
                 else{cancelRailScroll();saveState();}
                 adaptFullscreenPrimary();return true;
+            }
+            if(!oneStep&&!horizontalRailMode&&railShifted()){
+                if(action==MotionEvent.ACTION_UP&&((chosen==null&&!addChosen)||!railGesture.tap())){
+                    releaseRailScroll(0);
+                    adaptFullscreenPrimary();return true;
+                }
+                cancelRailScroll();
             }
             if(chosen!=null){
                 boolean outward=horizontalRailMode?railGesture.outwardVertical():railGesture.outward(railRightSide);

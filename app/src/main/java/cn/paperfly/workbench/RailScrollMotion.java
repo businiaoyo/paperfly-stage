@@ -3,6 +3,7 @@ package cn.paperfly.workbench;
 /** Side-rail motion in scene pixels. Only offset participates in layout; shift is visual only. */
 final class RailScrollMotion {
     private static final double FRICTION = 5, SPRING = 30; // per second
+    private static final float CATCH_SPEED = 260; // dp/s
     private float offset, max, density, shift, lastDy;
     private boolean caught, dragged, running;
     private long releaseNanos;
@@ -13,14 +14,17 @@ final class RailScrollMotion {
     boolean running() { return running; }
     boolean browsing() { return caught || dragged; }
 
-    void begin(float current, float maximum, float scale) {
-        caught = running;
+    void begin(float current, float maximum, float scale, long nowNanos) {
+        // Test speed at DOWN, but freeze the last presented pose for hit testing and re-grabs.
+        double seconds = nowNanos <= releaseNanos ? 0 : (nowNanos - releaseNanos) / 1e9;
+        caught = running && seconds < flightSeconds
+                && Math.abs(velocity) * Math.exp(-FRICTION * seconds) >= CATCH_SPEED * scale;
         running = dragged = false;
         max = Math.max(0f, maximum);
         offset = Math.max(0f, Math.min(max, current));
         density = scale;
         lastDy = 0;
-        if (!caught || max <= .5f) shift = 0;
+        if (max <= .5f) shift = 0;
         else if ((shift > 0f && offset > 0f) || (shift < 0f && offset < max)) shift = 0;
     }
 
@@ -102,8 +106,13 @@ final class RailScrollMotion {
         }
         offset = (float) landing;
         double t = seconds - flightSeconds;
-        if ((pull == 0 && kick == 0) || t >= .32) cancel();
-        else shift = (float) ((pull * (1 + SPRING * t) + kick * t) * Math.exp(-SPRING * t));
+        if ((pull == 0 && kick == 0) || t >= .32) {
+            cancel();
+            return;
+        }
+        shift = (float) ((pull * (1 + SPRING * t) + kick * t) * Math.exp(-SPRING * t));
+        // An impact starts at zero too. Wait until its peak before testing for rest.
+        if ((kick == 0 || t > 1.0 / SPRING) && Math.abs(shift) < .5f) cancel();
     }
 
     void cancel() {

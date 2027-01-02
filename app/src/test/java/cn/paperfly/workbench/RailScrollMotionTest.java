@@ -10,7 +10,7 @@ public final class RailScrollMotionTest {
 
     private static RailScrollMotion drag(float start, float max, float dy, float density) {
         RailScrollMotion m = new RailScrollMotion();
-        m.begin(start, max, density);
+        m.begin(start, max, density, 0);
         m.drag(dy);
         return m;
     }
@@ -126,14 +126,84 @@ public final class RailScrollMotionTest {
         m.release(-1800, UP);
         m.step(UP + 100_000_000);
         float frozen = m.offset();
-        m.begin(frozen, 900, 1);
+        m.begin(frozen, 900, 1, UP + 100_000_000);
         assertTrue(m.browsing());
         assertFalse(m.running());
         m.step(UP + 160_000_000);
         assertEquals(frozen, m.offset(), 0);
         assertFalse(m.release(-4000, UP + 180_000_000));
-        m.begin(frozen, 900, 1);
+        m.begin(frozen, 900, 1, UP + 190_000_000);
         assertFalse(m.browsing());
+    }
+
+    @Test public void catchThresholdIncludesEqualityAndClampsEarlyDownToReleaseTime() {
+        for (int speed : new int[]{259, 260, 261}) {
+            for (long down : new long[]{UP - 10_000_000, UP}) {
+                RailScrollMotion m = drag(0, 900, -50, 2);
+                assertTrue(m.release(-speed * 2, UP));
+                m.begin(m.offset(), 900, 2, down);
+                assertEquals(speed >= 260, m.browsing());
+            }
+        }
+    }
+
+    @Test public void slowTailAcceptsTapEvenWhenLastFrameWasFast() {
+        for (float scale : new float[]{1f, 3f}) {
+            RailScrollMotion m = drag(0, 900 * scale, -50 * scale, scale);
+            assertTrue(m.release(-1800 * scale, UP));
+            m.step(UP + 100_000_000);
+            float presented = m.offset();
+            // 1800 * exp(-5 * .4) = 244 dp/s, still well above the 18 dp/s stop.
+            m.begin(presented, 900 * scale, scale, UP + 400_000_000);
+            assertFalse(m.browsing());
+            assertFalse(m.running());
+            assertEquals(presented, m.offset(), 0);
+        }
+    }
+
+    @Test public void eitherEdgeAcceptsTapAtImpactAndDuringRebound() {
+        for (int sign : new int[]{-1, 1}) {
+            for (long elapsed : new long[]{0, 100_000, 60_000_000}) {
+                RailScrollMotion m = drag(400, 800, sign * 400, 1);
+                assertTrue(m.release(sign * 2000, UP));
+                m.step(UP + elapsed);
+                assertTrue(m.running());
+                float pose = m.shift();
+                if (elapsed > 0) assertTrue(sign * pose > 0);
+                m.begin(m.offset(), 800, 1, UP + elapsed);
+                assertFalse(m.browsing());
+                assertEquals(pose, m.shift(), 0);
+                m.cancel();
+                assertEquals(0, m.shift(), 0);
+            }
+        }
+    }
+
+    @Test public void impactOnlySettlesBelowHalfPixelAfterPeak() {
+        RailScrollMotion m = drag(400, 800, 400, 1);
+        assertTrue(m.release(2000, UP));
+        m.step(UP + 100_000);
+        assertTrue(m.shift() > 0 && m.shift() < .5f);
+        assertTrue(m.running());
+        m.step(UP + 35_000_000);
+        assertTrue(m.shift() > 20);
+        m.step(UP + 250_000_000);
+        assertFalse(m.running());
+        assertEquals(0, m.shift(), 0);
+    }
+
+    @Test public void untargetedLiftResumesHeldPullAndSettlesEarly() {
+        RailScrollMotion m = drag(0, 900, 130, 1);
+        assertTrue(m.release(0, UP));
+        m.step(UP + 50_000_000);
+        float pose = m.shift();
+        m.begin(0, 900, 1, UP + 50_000_000);
+        assertFalse(m.browsing());
+        assertTrue(m.release(0, UP + 100_000_000));
+        assertEquals(pose, m.shift(), 0);
+        m.step(UP + 300_000_000);
+        assertFalse(m.running());
+        assertEquals(0, m.shift(), 0);
     }
 
     @Test public void regrabCanContinueInReverseWithoutCarryingVelocity() {
@@ -141,7 +211,7 @@ public final class RailScrollMotionTest {
         m.release(-2200, UP);
         m.step(UP + 100_000_000);
         float frozen = m.offset();
-        m.begin(frozen, 900, 1);
+        m.begin(frozen, 900, 1, UP + 100_000_000);
         m.drag(50);
         assertEquals(frozen - 50, m.offset(), .001f);
         assertTrue(m.release(800, UP + 200_000_000));
@@ -155,7 +225,7 @@ public final class RailScrollMotionTest {
         m.step(UP + 50_000_000);
         float shift = m.shift();
         assertTrue(shift > 0);
-        m.begin(0, 900, 1);
+        m.begin(0, 900, 1, UP + 50_000_000);
         m.drag(0);
         assertEquals(shift, m.shift(), .001f);
         assertTrue(m.release(0, UP + 100_000_000));
@@ -186,7 +256,7 @@ public final class RailScrollMotionTest {
         assertTrue(m.release(-800, UP));
         m.step(UP + 65_000_000);
         float held = m.shift();
-        m.begin(m.offset(), 529.2803f, 1.25f);
+        m.begin(m.offset(), 529.2803f, 1.25f, UP + 65_000_000);
         m.drag(0);
         assertEquals(held, m.shift(), 0);
         assertTrue(m.release(900, UP + 110_000_000));
@@ -211,7 +281,7 @@ public final class RailScrollMotionTest {
     @Test public void cardRemovalMidGestureUpdatesMaxAndReverseDragDoesNotJump() {
         // 1920x1080 density=2: 9 cards -> 8 cards shrinks max from 1190 to 952 px.
         RailScrollMotion m = new RailScrollMotion();
-        m.begin(800f, 1190f, 2f);
+        m.begin(800f, 1190f, 2f, 0);
         m.drag(-142f);
         assertEquals(942f, m.offset(), .001f);
 
@@ -235,14 +305,14 @@ public final class RailScrollMotionTest {
         assertEquals(0f, m.shift(), 0f);
 
         // After settling at 952, gently dragging 8 px in reverse must move directly to 944 without jumping.
-        m.begin(m.offset(), 952f, 2f);
+        m.begin(m.offset(), 952f, 2f, UP + 1_200_000_000);
         m.drag(8f);
         assertEquals(944f, m.offset(), .001f);
         assertEquals(0f, m.shift(), 0f);
 
         // Also cover offset already past the shrunken max when a card is removed mid-drag.
         RailScrollMotion clamped = new RailScrollMotion();
-        clamped.begin(900f, 1190f, 2f);
+        clamped.begin(900f, 1190f, 2f, 0);
         clamped.drag(-150f);
         assertEquals(1050f, clamped.offset(), .001f);
         clamped.syncBounds(952f);
@@ -298,7 +368,7 @@ public final class RailScrollMotionTest {
         // Exact boundary pull-and-reverse in one frame: 0 -> 160 px -> 80 px at density 2.
         float max = 952f, density = 2f;
         RailScrollMotion reference = new RailScrollMotion();
-        reference.begin(0f, max, density);
+        reference.begin(0f, max, density, 0);
         reference.drag(160f);
         reference.drag(80f);
         assertEquals(34.34f, reference.offset(), .01f);
@@ -307,7 +377,7 @@ public final class RailScrollMotionTest {
         // Coalesced pipeline: advance motion on every MOVE, coalesce commits via RailScrollFrame.
         ArrayDeque<Runnable> frames = new ArrayDeque<>();
         RailScrollMotion motion = new RailScrollMotion();
-        motion.begin(0f, max, density);
+        motion.begin(0f, max, density, 0);
         float[] railOffset = {0f};
         float[] presentedShift = {0f};
         int[] arrangeCalls = {0};
