@@ -245,4 +245,94 @@ public final class WheelPagingSessionTest {
         assertEquals(List.of(11), trace.finishedDisplays);
         assertEquals(List.of(true), trace.finishedRestoreFocus);
     }
+
+    @Test public void touchCancellationRestoresFocusOnlyWhenHostConsumedDownAndClearsRecord() {
+        Trace trace = new Trace();
+        WheelPagingSession<String> session = new WheelPagingSession<>(trace);
+
+        // 1. Real touch lands on host control (blank/divider): restore focus for interrupted display.
+        trace.displayForDown = 22;
+        assertTrue(session.onWheel("nonFocused", 500f, 0, 0, 1000, 2000, 0f, -1f, false, 1000L));
+        assertEquals(22, session.cancelForTouch(1010L));
+        assertEquals("DC", trace.actions());
+        assertEquals(List.of(22), trace.finishedDisplays);
+        assertEquals(List.of(false), trace.finishedRestoreFocus);
+
+        session.finishTouchDown(false);
+        assertEquals(List.of(22, 22), trace.finishedDisplays);
+        assertEquals(List.of(false, true), trace.finishedRestoreFocus);
+
+        // Subsequent touch without active wheel paging must not re-trigger focus restoration.
+        assertEquals(-1, session.cancelForTouch(1050L));
+        session.finishTouchDown(false);
+        assertEquals(2, trace.finishedDisplays.size());
+
+        // 2. Real touch lands on an app window: no focus restoration, and record is cleared.
+        trace.displayForDown = 33;
+        assertTrue(session.onWheel("nonFocused", 500f, 0, 0, 1000, 2000, 0f, -1f, false, 2000L));
+        assertEquals(33, session.cancelForTouch(2010L));
+        session.finishTouchDown(true);
+        assertEquals(List.of(22, 22, 33), trace.finishedDisplays);
+        assertEquals(List.of(false, true, false), trace.finishedRestoreFocus);
+
+        // Calling finishTouchDown(false) again later must not replay stale display 33.
+        session.finishTouchDown(false);
+        assertEquals(3, trace.finishedDisplays.size());
+    }
+
+    @Test public void targetSwitchCancelsOldWindowWithoutSubsequentMoveOrUp() {
+        Trace trace = new Trace();
+        WheelPagingSession<String> session = new WheelPagingSession<>(trace);
+
+        trace.displayForDown = 11;
+        assertTrue(session.onWheel("windowA", 500f, 0, 0, 1000, 2000, 0f, -1f, false, 1000L));
+        // Switching to the same target keeps the active swipe running.
+        session.cancelOtherTarget("windowA", 1010L);
+        assertTrue(session.isActive());
+        assertEquals("D", trace.actions());
+
+        // Switching to another window (e.g. Alt+Tab) immediately sends ACTION_CANCEL and stops steps.
+        session.cancelOtherTarget("windowB", 1020L);
+        assertFalse(session.isActive());
+        assertFalse(trace.stepScheduled);
+        assertEquals("DC", trace.actions());
+        assertEquals("windowA", trace.events.get(1).target);
+        assertEquals(List.of(11), trace.finishedDisplays);
+        assertEquals(List.of(false), trace.finishedRestoreFocus);
+
+        // Any delayed step callback after cancellation is a no-op (no MOVE or UP).
+        session.onStep(1036L, true);
+        assertEquals("DC", trace.actions());
+    }
+
+    @Test public void stalledStepPastMaxSwipeDurationCancelsInsteadOfTriggeringLongPress() {
+        Trace trace = new Trace();
+        WheelPagingSession<String> session = new WheelPagingSession<>(trace);
+
+        // 1. Stall mid-swipe past MAX_SWIPE_DURATION_MS cancels immediately without MOVE/UP.
+        trace.displayForDown = 15;
+        assertTrue(session.onWheel("drama", 500f, 0, 0, 1000, 2000, 0f, -1f, false, 1000L));
+        trace.stepScheduled = false;
+        session.onStep(1000L + WheelPagingPolicy.MAX_SWIPE_DURATION_MS + 1L, true);
+        assertEquals("DC", trace.actions());
+        assertFalse(session.isActive());
+        assertFalse(trace.stepScheduled);
+        assertEquals(List.of(15), trace.finishedDisplays);
+        assertEquals(List.of(true), trace.finishedRestoreFocus);
+
+        // 2. Stall right before final UP also cancels instead of emitting a late UP.
+        assertTrue(session.onWheel("drama", 500f, 0, 0, 1000, 2000, 0f, -1f, false, 2000L));
+        long now = 2000L;
+        for (int i = 0; i < WheelPagingPolicy.moveStepCount(); i++) {
+            now += trace.lastScheduledDelay;
+            trace.stepScheduled = false;
+            session.onStep(now, true);
+        }
+        assertTrue(session.isActive());
+        trace.stepScheduled = false;
+        session.onStep(2000L + WheelPagingPolicy.MAX_SWIPE_DURATION_MS + 50L, true);
+        assertEquals("DCDMMMMMMC", trace.actions());
+        assertFalse(session.isActive());
+        assertFalse(trace.stepScheduled);
+    }
 }

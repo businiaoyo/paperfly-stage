@@ -1,5 +1,8 @@
 package cn.paperfly.workbench.data;
 
+import java.util.ArrayDeque;
+import java.util.Queue;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.Test;
 import static org.junit.Assert.*;
@@ -117,5 +120,92 @@ public final class WheelPagingPreferencesTest {
         assertTrue(disk.get().contains("com.first.app"));
         assertTrue(disk.get().contains("com.third.app"));
         assertFalse("Failed edit must not leak into later save", disk.get().contains("com.failed.app"));
+    }
+
+    @Test public void deferredPreloadReturnsFalseUntilLoadedAndMergesEditsWithoutUiThreadDiskRead() {
+        AtomicReference<String> disk = new AtomicReference<>(
+                "{\"version\":1,\"apps\":{\"com.phoenix.read\":false,\"com.existing.app\":true}}");
+        AtomicInteger readCount = new AtomicInteger();
+        AtomicInteger writeCount = new AtomicInteger();
+        Queue<Runnable> ioQueue = new ArrayDeque<>();
+
+        WheelPagingPreferences prefs = new WheelPagingPreferences(
+                () -> {
+                    readCount.incrementAndGet();
+                    return disk.get();
+                },
+                value -> {
+                    writeCount.incrementAndGet();
+                    disk.set(value);
+                },
+                false,
+                ioQueue::add);
+
+        prefs.preload(null);
+        assertFalse(prefs.isLoaded());
+        assertEquals("Preload must not read disk synchronously", 0, readCount.get());
+
+        // Before preload finishes, default-enabled short drama apps conservatively pass through (false).
+        assertFalse(prefs.enabled(HONGGUO));
+        assertFalse(prefs.enabled(HEMA));
+        assertFalse(prefs.enabled("com.existing.app"));
+        assertFalse(prefs.isOverridden(HONGGUO));
+
+        // Toggling on UI thread before load finishes must take effect in memory without reading disk.
+        assertTrue(prefs.set("com.new.drama", true));
+        assertTrue(prefs.set(HEMA, false));
+        assertEquals("UI set() must not read disk synchronously", 0, readCount.get());
+        assertEquals("UI set() must not write disk synchronously", 0, writeCount.get());
+        assertTrue(prefs.enabled("com.new.drama"));
+        assertFalse(prefs.enabled(HEMA));
+
+        // Run background serial tasks: preload + merged async save.
+        while (!ioQueue.isEmpty()) {
+            ioQueue.poll().run();
+        }
+        assertTrue(prefs.isLoaded());
+        assertEquals(1, readCount.get());
+        assertEquals(1, writeCount.get());
+
+        // Existing disk entries are preserved and merged with edits made during cold start.
+        assertFalse(prefs.enabled(HONGGUO));
+        assertTrue(prefs.enabled("com.existing.app"));
+        assertTrue(prefs.enabled("com.new.drama"));
+        assertFalse(prefs.enabled(HEMA));
+        assertTrue(prefs.enabled(XINGYA));
+
+        // Reloading from disk confirms all merged overrides were persisted cleanly.
+        WheelPagingPreferences reloaded = new WheelPagingPreferences(disk::get, disk::set);
+        assertFalse(reloaded.enabled(HONGGUO));
+        assertTrue(reloaded.enabled("com.existing.app"));
+        assertTrue(reloaded.enabled("com.new.drama"));
+        assertFalse(reloaded.enabled(HEMA));
+        assertTrue(reloaded.enabled(XINGYA));
+    }
+
+    @Test public void deferredEditAgainstDamagedDiskPreservesDiskPayloadAndAppliesInSession() {
+        String damaged = "{\"version\":2,\"apps\":{\"com.future.app\":true}}";
+        AtomicReference<String> disk = new AtomicReference<>(damaged);
+        Queue<Runnable> ioQueue = new ArrayDeque<>();
+
+        WheelPagingPreferences prefs = new WheelPagingPreferences(
+                disk::get,
+                value -> fail("Must not overwrite protected disk payload"),
+                false,
+                ioQueue::add);
+
+        assertTrue(prefs.set("com.session.only", true));
+        assertTrue(prefs.enabled("com.session.only"));
+        while (!ioQueue.isEmpty()) {
+            ioQueue.poll().run();
+        }
+
+        assertTrue(prefs.isLoaded());
+        assertTrue(prefs.isProtectedData());
+        assertEquals(damaged, disk.get());
+        assertTrue(prefs.enabled("com.session.only"));
+        assertTrue(prefs.enabled(HONGGUO));
+        assertFalse(prefs.set(HONGGUO, false));
+        assertFalse(prefs.enabled(HONGGUO));
     }
 }

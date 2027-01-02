@@ -24,6 +24,11 @@ public final class WheelPagingPolicy {
     /** 6 MOVE steps * 16ms + 8ms UP = 104ms total swipe duration. */
     public static final long STEP_INTERVAL_MS = 16L;
     public static final long UP_DELAY_MS = 8L;
+    /**
+     * Hard upper bound on a single synthetic swipe's lifetime (< Android's 400ms long-press
+     * timeout) so main-thread stalls cancel cleanly instead of triggering accidental long-presses.
+     */
+    public static final long MAX_SWIPE_DURATION_MS = 320L;
     /** Ignore duplicate same-direction ticks for 240ms after swipe completion to prevent double-skip. */
     public static final long COOLDOWN_MS = 240L;
 

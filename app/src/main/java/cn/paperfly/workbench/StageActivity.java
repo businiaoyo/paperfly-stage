@@ -4778,6 +4778,7 @@ public final class StageActivity extends Activity {
     private void select(AppWindow w,Runnable after,NotificationRoutes.Opening notificationOpening,int notificationAttempt,int directedTarget){
         if(directedTarget>=0&&workspaceMode()!=WorkspaceMode.STAGE)return;
         if(!prepareSelection(w,notificationOpening))return;
+        if(wheelPager!=null)wheelPager.cancelForTargetSwitch(w);
         if(oneStepVideo.owns(w.id)&&w.ready&&!railNeedsResume(w)&&!stageSurfaceBlocksInput(w)){
             selectNow(w,after);
             return;
@@ -5103,6 +5104,7 @@ public final class StageActivity extends Activity {
         WorkspaceCard card=slots.card(w.id);
         if(card!=null)parallelTiles.focused(card.id);
         if(parallelFocus==w)return;
+        if(wheelPager!=null)wheelPager.cancelForTargetSwitch(w);
         AppWindow previous=parallelFocus==null?inputTarget():parallelFocus;
         keyboard.release(service,session);
         if(previous!=null&&previous!=w)previous.cancelTouch();
@@ -5630,6 +5632,7 @@ public final class StageActivity extends Activity {
     private void focusIndependentWindow(AppWindow w){
         selection.clear();
         if(slots.primary()==w.id)return;
+        if(wheelPager!=null)wheelPager.cancelForTargetSwitch(w);
         keyboard.release(service,session);
         slots.select(w.id);
         if(draft!=null)draft.options(draft.snapshot().options.remember(w.component));
@@ -5830,6 +5833,7 @@ public final class StageActivity extends Activity {
     }
     private boolean focusHyperWindow(AppWindow w,boolean reveal){
         if(w==null||w.removed||w.closing)return false;
+        if(w.id!=slots.primary()&&wheelPager!=null)wheelPager.cancelForTargetSwitch(w);
         syncHyperSession();
         // Stable canvases aren't re-probed in the background. Discard stale keyboard
         // geometry on return, including reports still in flight from the last focus.
@@ -6239,6 +6243,7 @@ public final class StageActivity extends Activity {
         if(openCanvasFocus==w)return;
         AppWindow previous=openCanvasFocus==null?inputTarget():openCanvasFocus;
         keyboard.release(service,session);
+        if(wheelPager!=null)wheelPager.cancelForTargetSwitch(w);
         if(previous!=null&&previous!=w)previous.cancelTouch();
         openCanvasFocus=w;
     }
@@ -8379,17 +8384,23 @@ public final class StageActivity extends Activity {
     private boolean dispatchStageTouchPipeline(MotionEvent event){
         if(ending||switchingDefinition)return true;
         if(board!=null&&board.tiltEnabled())board.observeTouch(event.getActionMasked());
-        if(event.getActionMasked()==MotionEvent.ACTION_DOWN){
+        boolean actionDown=event.getActionMasked()==MotionEvent.ACTION_DOWN;
+        if(actionDown){
             cancelTapRecovery();
             // Presentation can take window focus even when only the title bar
             // or desktop was hit and the phone never got a focus callback.
             if(externalStageActive()&&(touchLayer==null||!touchLayer.isDispatching()))focusGate.invalidate();
+            touchForwardedDown=false;
             if(wheelPager!=null)wheelPager.cancelForTouch();
             desktopMouse.exit();
         }
-        if(transferController!=null&&deepPressDragConfig.twoFingerDrag&&!externalStageActive()
-                &&transferController.dispatchFingers(event,dispatchAfterTransferFingersRef))return true;
-        return dispatchAfterTransferFingers(event);
+        try{
+            if(transferController!=null&&deepPressDragConfig.twoFingerDrag&&!externalStageActive()
+                    &&transferController.dispatchFingers(event,dispatchAfterTransferFingersRef))return true;
+            return dispatchAfterTransferFingers(event);
+        }finally{
+            if(actionDown&&wheelPager!=null)wheelPager.finishTouchDown(touchForwardedDown);
+        }
     }
     private boolean dispatchAfterTransferFingers(MotionEvent event){
         boolean stageLocal=externalStageActive();

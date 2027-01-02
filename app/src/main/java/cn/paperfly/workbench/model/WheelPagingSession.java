@@ -23,6 +23,7 @@ public final class WheelPagingSession<T> {
     private T activeTarget;
     private T lastTarget;
     private int activeDisplay = -1;
+    private int touchInterruptedDisplay = -1;
     private int activeDirection = WheelPagingPolicy.DIRECTION_NONE;
     private int lastDirection = WheelPagingPolicy.DIRECTION_NONE;
     private float swipeX;
@@ -80,6 +81,7 @@ public final class WheelPagingSession<T> {
         }
 
         active = true;
+        touchInterruptedDisplay = -1;
         activeTarget = target;
         lastTarget = target;
         activeDisplay = display;
@@ -97,14 +99,17 @@ public final class WheelPagingSession<T> {
         return true;
     }
 
-    /** Advances the active swipe by one scheduled step or cancels if the target became invalid. */
+    /**
+     * Advances the active swipe by one scheduled step, or cancels if the target became invalid or
+     * main-thread stalls pushed the gesture past {@link WheelPagingPolicy#MAX_SWIPE_DURATION_MS}.
+     */
     public void onStep(long nowMs, boolean targetStillValid) {
         if (!active) return;
-        if (!targetStillValid) {
-            cancelInternal(true, nowMs);
+        long eventTime = Math.max(lastEventTimeMs + 1L, nowMs);
+        if (!targetStillValid || (eventTime - downTimeMs) > WheelPagingPolicy.MAX_SWIPE_DURATION_MS) {
+            cancelInternal(true, eventTime);
             return;
         }
-        long eventTime = Math.max(lastEventTimeMs + 1L, nowMs);
         int moveSteps = WheelPagingPolicy.moveStepCount();
         if (nextStepIndex < moveSteps) {
             float progress = WheelPagingPolicy.moveProgress(nextStepIndex);
@@ -136,15 +141,60 @@ public final class WheelPagingSession<T> {
         sink.onFinished(finishedDisplay, true);
     }
 
-    /** Cancels any active swipe and clears cooldown state. */
-    public void cancel(long nowMs, boolean restoreFocus) {
+    /**
+     * Cancels any active swipe and clears cooldown state.
+     *
+     * @return the displayId (> 0) of the cancelled active swipe, or {@code -1} if none was active.
+     */
+    public int cancel(long nowMs, boolean restoreFocus) {
+        touchInterruptedDisplay = -1;
         cooldownUntilMs = 0L;
         lastDirection = WheelPagingPolicy.DIRECTION_NONE;
         lastTarget = null;
         if (active) {
-            cancelInternal(restoreFocus, nowMs);
+            return cancelInternal(restoreFocus, nowMs);
         } else {
             sink.clearScheduledSteps();
+            return -1;
+        }
+    }
+
+    /**
+     * Cancels any active swipe because a real touch ACTION_DOWN is starting. Focus restoration is
+     * deferred until {@link #finishTouchDown(boolean)} reports whether an app window consumed it.
+     *
+     * @return the interrupted displayId (> 0), or {@code -1} if no swipe was active.
+     */
+    public int cancelForTouch(long nowMs) {
+        int interrupted = cancel(nowMs, false);
+        touchInterruptedDisplay = interrupted;
+        return interrupted;
+    }
+
+    /**
+     * Finishes a real touch ACTION_DOWN that may have interrupted an active wheel swipe.
+     * Restores focus when no app window received the touch and clears the pending record.
+     */
+    public void finishTouchDown(boolean touchForwardedDown) {
+        int interrupted = touchInterruptedDisplay;
+        touchInterruptedDisplay = -1;
+        if (!touchForwardedDown && interrupted > 0) {
+            sink.onFinished(interrupted, true);
+        }
+    }
+
+    /**
+     * Cancels any active swipe whose target differs from {@code newTarget} when keyboard/window
+     * focus explicitly switches to {@code newTarget}, without restoring focus to the old window.
+     */
+    public void cancelOtherTarget(T newTarget, long nowMs) {
+        if (lastTarget != null && lastTarget != newTarget) {
+            cooldownUntilMs = 0L;
+            lastDirection = WheelPagingPolicy.DIRECTION_NONE;
+            lastTarget = null;
+        }
+        if (active && activeTarget != newTarget) {
+            cancelInternal(false, nowMs);
         }
     }
 
@@ -161,9 +211,9 @@ public final class WheelPagingSession<T> {
         }
     }
 
-    private void cancelInternal(boolean restoreFocus, long nowMs) {
+    private int cancelInternal(boolean restoreFocus, long nowMs) {
         sink.clearScheduledSteps();
-        if (!active) return;
+        if (!active) return -1;
         T cancelledTarget = activeTarget;
         int cancelledDisplay = activeDisplay;
         long eventTime = Math.max(lastEventTimeMs + 1L, nowMs);
@@ -175,5 +225,6 @@ public final class WheelPagingSession<T> {
         cooldownUntilMs = 0L;
         sink.onCancel(cancelledTarget, swipeX, currentY, downTimeMs, eventTime);
         sink.onFinished(cancelledDisplay, restoreFocus);
+        return cancelledDisplay;
     }
 }

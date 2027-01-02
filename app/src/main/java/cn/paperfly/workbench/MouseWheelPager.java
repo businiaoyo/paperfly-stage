@@ -95,9 +95,19 @@ final class MouseWheelPager implements WheelPagingSession.Sink<MouseWheelPager.T
         session.cancel(SystemClock.uptimeMillis(), true);
     }
 
-    /** Cancels without restoring focus when a real touch/click is taking ownership. */
-    void cancelForTouch() {
-        session.cancel(SystemClock.uptimeMillis(), false);
+    /** Cancels without immediately restoring focus when a real touch/click is taking ownership. */
+    int cancelForTouch() {
+        return session.cancelForTouch(SystemClock.uptimeMillis());
+    }
+
+    /** Restores keyboard focus if a real ACTION_DOWN did not land on any app window. */
+    void finishTouchDown(boolean touchForwardedDown) {
+        session.finishTouchDown(touchForwardedDown);
+    }
+
+    /** Cancels any active swipe on another window when input focus explicitly switches target. */
+    void cancelForTargetSwitch(Target newTarget) {
+        session.cancelOtherTarget(newTarget, SystemClock.uptimeMillis());
     }
 
     /** Cancels without focus restoration during host pause, stop, or destroy. */

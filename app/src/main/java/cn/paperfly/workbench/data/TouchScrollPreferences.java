@@ -1,7 +1,6 @@
 package cn.paperfly.workbench.data;
 
 import android.content.SharedPreferences;
-import cn.paperfly.workbench.model.WheelPagingPolicy;
 import java.util.HashMap;
 import java.util.Iterator;
 import java.util.Map;
@@ -68,7 +67,6 @@ public final class TouchScrollPreferences {
     private static boolean byDefault(String pkg) {
         if (pkg == null) return false;
         if (isCoverSafeCancelDefault(pkg)) return true;
-        if (WheelPagingPolicy.isDefaultEnabled(pkg)) return true;
         switch (pkg) {
             case "com.ss.android.ugc.aweme":
             case "com.ss.android.ugc.aweme.lite":
